@@ -1,24 +1,24 @@
 <div align="center">
   <img src="./assets/koe-avatar.png" alt="Koe" width="128">
   <h1>Koe</h1>
-  <p>Local-first subtitles for video playing in a Chromium tab.</p>
+  <p>A browser extension that adds subtitles to videos, using local Whisper on your Mac.</p>
   <p><a href="https://koe.yuxino.cn">Website</a> · <a href="README_ZH.md">简体中文</a></p>
 </div>
 
-Koe generates manually controlled, media-synced subtitles with optional Simplified Chinese translation. Only captions appear over the video; controls, prompts, and errors stay in the popup or side panel.
+Koe adds subtitles to videos playing in a Chromium browser. Start recognition when you need it, and optionally translate the captions into Simplified Chinese. Only captions appear over the video; controls, prompts, and errors stay in the popup or side panel.
 
 ## How it works
 
 - **Off by default** — playback, page changes, settings, and opening Koe do not start subtitles. Only an explicit Start action from Koe's controls or context menu begins a session; once started, it follows media changes until you stop it. **Alt+K** only opens the controller.
 - **Local accurate (default)** — Koe Helper runs Whisper `large-v3` on the Mac. Compatible public HLS uses the media timeline directly; when no usable HLS source is available, Koe can fall back to local tab-audio recognition.
 - **DashScope** — captures tab audio for cloud recognition and optional Chinese translation. This mode requires your own DashScope API Key.
-- **Language-aware translation** — captions that reliably match your browser language stay as one original line by default. You can disable this behavior in the side panel; uncertain language detection continues through the normal translation path.
-- **Video-safe UI** — captions follow seeking, video changes, and fullscreen. Status and errors never cover the video.
-- **One active session** — the toolbar shows global status, the side panel keeps recent confirmed lines and diagnostics, and Stop releases tab capture.
+- **Skip translation for your language** — captions that reliably match your browser language stay as one original line by default. You can turn this off in the side panel. If Koe cannot determine the language confidently, it still attempts translation.
+- **Captions follow playback** — captions follow seeking, video changes, and fullscreen. Status and errors never cover the video.
+- **One caption session at a time** — the toolbar shows global status, the side panel keeps recent confirmed lines and diagnostics, and Stop releases tab capture.
 
 ## Install
 
-The lightweight installer supports an **Apple silicon Mac running macOS 15 or later**. The guided and tested browser path is [ego-lite](https://www.egolite.ai/download). Intel Macs are not supported yet.
+The lightweight installer supports an **Apple silicon Mac running macOS 15 or later**. The installer is designed and tested for [ego-lite](https://www.egolite.ai/download). Intel Macs are not supported yet.
 
 1. From the [latest Koe release](https://github.com/yuxino/koe/releases/latest), download and fully extract `Koe-*-macOS-arm64.zip`.
 2. Double-click `Install Koe.command` in the extracted folder. If macOS blocks it, Control-click the file, choose **Open**, and confirm once.
@@ -26,7 +26,7 @@ The lightweight installer supports an **Apple silicon Mac running macOS 15 or la
 
 You can move or delete the extracted folder afterward. The installer registers a per-user auto-restore item for ego-lite and verifies the browser publisher, Koe's fixed identity, managed path, version, and file hashes in an isolated empty task. Run `~/Library/Application Support/Koe/Disable Koe Auto-Load.command` to disable it; rerun the installer to enable it again.
 
-Open a video, click Koe, then click the start button. No Xcode, Swift toolchain, administrator access, or extension ID is required. The Git download contains neither the development build cache nor the Whisper model.
+Open a video, click Koe, then click the start button. No Xcode, Swift toolchain, administrator access, or extension ID is required. The download excludes development build caches and the Whisper model.
 
 The first local-caption session downloads the approximately 626 MB Whisper model and reuses the local cache afterward. Alternatively, switch to **DashScope** in the side panel and save your own API Key.
 
@@ -36,7 +36,7 @@ The first local-caption session downloads the approximately 626 MB Whisper model
 
 Koe Helper is required only for Local accurate mode. The download contains two precompiled Apple silicon Helpers. macOS 15–25 uses the compatibility Helper for local transcription in the original language; use DashScope for Chinese translation. macOS 26+ uses the Translation-enabled Helper and can translate locally when the required Apple language pack is installed. `Install Koe.command` selects, verifies, installs, and registers the right one.
 
-The current Git download is a developer preview. Koe Helper is not Developer ID signed or Apple notarized, and the extension interface is currently Simplified Chinese. The installer removes quarantine only from a copied Helper that passes its integrity and code-signature-structure checks.
+The current download is a developer preview. Koe Helper is not Developer ID signed or Apple notarized, and the extension interface is currently Simplified Chinese. The installer removes quarantine only from a copied Helper that passes its integrity and code-signature-structure checks.
 
 The installer also writes a compatibility registration for Google Chrome, but automatic restore is limited to ego-lite. Chrome still needs a manual `chrome://extensions` load from `~/Library/Application Support/Koe/Extension`.
 

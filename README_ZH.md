@@ -1,24 +1,24 @@
 <div align="center">
   <img src="./assets/koe-avatar.png" alt="Koe" width="128">
   <h1>Koe</h1>
-  <p>为 Chromium 标签页中的视频生成本地优先字幕。</p>
+  <p>浏览器视频字幕扩展，在 Mac 上用 Whisper 识别语音。</p>
   <p><a href="https://koe.yuxino.cn">官网</a> · <a href="README.md">English</a></p>
 </div>
 
-Koe 为浏览器视频生成可手动开关、与播放进度同步的字幕，并可选显示简体中文翻译。视频画面只显示字幕；开关、提示和错误都留在弹窗或侧边栏。
+Koe 为 Chromium 浏览器中播放的视频生成字幕。需要时手动开启识别，也可以把字幕翻译成简体中文。视频画面只显示字幕；开关、提示和错误都留在弹窗或侧边栏。
 
 ## 工作方式
 
-- **默认关闭** — 播放视频、切换页面、保存设置或打开 Koe 都不会启动字幕。只有通过 Koe 控件或右键菜单明确执行开启操作才会启动会话；开启后会跟随媒体变化，直到用户停止。**Alt+K** 只打开控制器。
+- **默认关闭** — 播放视频、切换页面、保存设置或打开 Koe 都不会启动字幕。只有通过 Koe 控件或右键菜单明确执行开启操作才会启动会话；开启后会跟随视频切换，直到你停止。**Alt+K** 只打开控制器。
 - **本地精准（默认）** — Koe Helper 在 Mac 上运行 Whisper `large-v3`。兼容的公开 HLS 直接按媒体时间线处理；没有可用 HLS 来源时，可回退到本地标签页音频识别。
 - **DashScope** — 采集标签页声音并使用云端识别，可选中文翻译；需要用户自己的 DashScope API Key。
-- **同语言不重复翻译** — 默认情况下，可靠判断为浏览器语言的字幕只显示一行原文。可在侧边栏关闭此行为；不确定的语言检测仍会走正常翻译路径。
-- **不遮挡视频** — 字幕跟随拖动进度、切换视频和全屏播放器；状态与错误不会压在视频画面上。
-- **单一活动会话** — 工具栏显示全局状态，侧边栏保留近期确认字幕和诊断信息；停止会释放标签页声音。
+- **同语言不重复翻译** — 默认情况下，如果能够确定字幕语言与浏览器语言一致，字幕只显示一行原文。可在侧边栏关闭这一设置；无法确定语言时，仍会尝试翻译。
+- **字幕跟随播放** — 拖动进度、切换视频或进入全屏时，字幕也会更新；状态与错误不会显示在视频画面上。
+- **一次为一个标签页生成字幕** — 工具栏显示全局状态，侧边栏保留近期确认字幕和诊断信息；停止后结束标签页音频采集。
 
 ## 安装
 
-当前轻量安装支持 **Apple Silicon Mac、macOS 15 或更高版本**；引导和验证过的浏览器路径是 [ego-lite](https://www.egolite.ai/download)。Intel Mac 暂不支持。
+当前轻量安装支持 **Apple Silicon Mac、macOS 15 或更高版本**；安装器适配并测试过的浏览器是 [ego-lite](https://www.egolite.ai/download)。Intel Mac 暂不支持。
 
 1. 从 [Koe 最新版本](https://github.com/yuxino/koe/releases/latest) 下载 `Koe-*-macOS-arm64.zip`，并完整解压。
 2. 双击解压目录中的 `Install Koe.command`。如果 macOS 阻止直接打开，请按住 Control 点击文件，选择**打开**并确认一次。
@@ -26,7 +26,7 @@ Koe 为浏览器视频生成可手动开关、与播放进度同步的字幕，�
 
 安装后可以移动或删除解压目录。安装器会为当前用户注册 ego-lite 自动恢复项，并在隔离的空任务中核对浏览器发布者、Koe 的固定身份、安装路径、版本和文件哈希。运行 `~/Library/Application Support/Koe/Disable Koe Auto-Load.command` 可停用；重新运行安装器即可再次启用。
 
-打开视频，点击 Koe，再点击开启按钮。无需 Xcode、Swift、管理员权限或扩展 ID。Git 下载不包含开发构建缓存，也不包含 Whisper 模型。
+打开视频，点击 Koe，再点击开启按钮。无需 Xcode、Swift、管理员权限或扩展 ID。下载包不包含开发构建缓存，也不包含 Whisper 模型。
 
 首次开启本地字幕会自动下载约 626 MB 的 Whisper 模型，之后复用本机缓存。也可以在侧边栏切换到 **DashScope**，并保存自己的 API Key。
 
@@ -36,11 +36,11 @@ Koe 为浏览器视频生成可手动开关、与播放进度同步的字幕，�
 
 只有本地精准模式需要 Koe Helper。下载中包含两套 Apple Silicon 预编译 Helper：macOS 15–25 使用兼容版，本地识别可用但只显示原文；macOS 26+ 使用翻译版，安装所需 Apple 语言包后可做本机翻译。`Install Koe.command` 会自动选择、校验、安装并注册正确版本。
 
-当前 Git 下载属于开发预览：Koe Helper 尚未使用 Developer ID 签名或完成 Apple 公证，扩展界面目前只有简体中文。安装器只会为通过完整性与签名结构校验的 Helper 复制件移除下载隔离标记。
+当前下载包属于开发预览：Koe Helper 尚未使用 Developer ID 签名或完成 Apple 公证，扩展界面目前只有简体中文。安装器只会为通过完整性与签名结构校验的 Helper 复制件移除下载隔离标记。
 
 安装器也会写入 Google Chrome 的兼容注册，但自动恢复只针对 ego-lite。Chrome 仍需在 `chrome://extensions` 手动加载 `~/Library/Application Support/Koe/Extension`。
 
-需要从源码重建 Helper 的开发者才需要 Swift 6，以及 macOS 15.4 与 macOS 26 SDK。一次更新两套轻量载荷：
+需要从源码重建 Helper 的开发者才需要 Swift 6，以及 macOS 15.4 与 macOS 26 SDK。一次更新两套预编译 Helper：
 
 ```sh
 scripts/update-helper-payload.sh all
