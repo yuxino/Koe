@@ -1,0 +1,8 @@
+# Koe native subtitle restart — Mac QA, 2026-12-25
+Source base: yuxino/Koe main 8a4e4e7c8172339d4c2576b650e29109176405a1.
+Chrome 159 on Gavin's Mac, isolated headless Playwright profile; normal Chrome/Ego profile untouched. No media downloads or external translation calls.
+- PASS website English and Chinese at 320, 390 and 1440 px: no horizontal overflow or page errors, keyboard selects Original only/Dual, play, pause, seek to 2.6 seconds correctly displays actual VTT cues. Full-page screenshots at each size. The first server implementation lacked HTTP range responses; corrected QA server, then verified seek. No app workaround.
+- PASS exact production MV3 manifest load in separate testing Chromium, popup title and permissions (activeTab+scripting; no host permissions). Headless cannot verify real toolbar gesture authorization.
+- PASS actual unmodified scripting flow and closed-shadow UI with QA-only copy granting loopback host access; two native tracks, seek, text render, hide/reopen, restore track modes on stop. Visual screenshot identified control overlap, fixed subtitle anchoring upward and enlarged secondary text, retested and re-inspected. QA-only manifest is not distributable.
+- PASS 9 Node core tests. No translation model download, no claim of supported local language pairs, no YouTube live site validation, no Netflix/Bilibili implementation.
+- Release gate: manual toolbar gesture on isolated Chrome profile, model support/error validation, actual site-specific verification using authorized silent material, final official site deployment path and independent CI review. Do not tag, merge or deploy until passed. Preserve existing production root and legacy installer.

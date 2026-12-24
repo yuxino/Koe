@@ -1,0 +1,34 @@
+const {chromium}=require(process.env.PLAYWRIGHT_PATH);
+const assert=require('node:assert/strict');
+const http=require('http'),fs=require('fs'),path=require('path');
+const root=process.cwd();
+const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css','.vtt':'text/vtt','.mp4':'video/mp4','.webp':'image/webp','.svg':'image/svg+xml','.png':'image/png'};
+const server=http.createServer((req,res)=>{let p=path.resolve(root,'.'+new URL(req.url,'http://127.0.0.1').pathname);if(!p.startsWith(root+'/')){res.writeHead(403);return res.end()}if(fs.existsSync(p)&&fs.statSync(p).isDirectory())p=path.join(p,'index.html');if(!fs.existsSync(p)){res.writeHead(404);return res.end()}res.setHeader('Content-Type',mime[path.extname(p)]||'application/octet-stream');const b=fs.readFileSync(p);res.setHeader('Accept-Ranges','bytes');let m=/bytes=(\d+)-(\d*)/.exec(req.headers.range||'');if(m){const start=Number(m[1]),end=m[2]?Math.min(Number(m[2]),b.length-1):b.length-1;res.writeHead(206,{'Content-Range':'bytes '+start+'-'+end+'/'+b.length,'Content-Length':end-start+1});res.end(b.subarray(start,end+1));}else {res.setHeader('Content-Length',b.length);res.end(b)}});
+(async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port;
+ const browser=await chromium.launch({headless:true,executablePath:"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"});
+ try {for(const width of [320,390,1440]){
+ const page=await browser.newPage({viewport:{width,height:900}});page.setDefaultTimeout(5000);console.log("start",width);
+ const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+ await page.goto(url+'/site/');await page.evaluate(()=>document.fonts.ready);
+ await page.screenshot({path:'site-'+width+'.png',fullPage:true});
+ assert.equal(await page.title(),'Koe — Keep the original. Watch in two languages.');
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+width);
+ const original=page.locator('[data-mode=original]'),dual=page.locator('[data-mode=dual]');
+ console.log('layout ok');await original.focus();await page.keyboard.press('Space');assert.equal(await original.getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator('[data-translated]').isVisible(),false);
+ await dual.focus();await page.keyboard.press('Space');assert.equal(await dual.getAttribute('aria-pressed'),'true');
+ console.log('keyboard ok');const video=page.locator('video'),play=page.locator('[data-play]');
+ await play.click();console.log('play',await video.evaluate(v=>({t:v.currentTime,paused:v.paused,error:v.error?.message,ready:v.readyState})));await page.waitForFunction(()=>document.querySelector('video').currentTime>0.25);
+ console.log('playback ok');await play.click();assert.equal(await video.evaluate(v=>v.paused),true);
+ await page.locator('input[type=range]').focus();await page.keyboard.press('Home');await page.keyboard.press('ArrowRight');
+ await page.evaluate(()=>document.querySelector('video').currentTime=2.6); // simulate media seek; actual app listens seeked
+ await page.waitForFunction(()=>!document.querySelector('video').seeking);console.log('seek',await video.evaluate(v=>({t:v.currentTime,seekable:v.seekable.length,tracks:[...v.textTracks].map(t=>({l:t.language,n:t.cues?.length,active:[...t.activeCues||[]].map(c=>c.text)}))})));await page.waitForFunction(()=>document.querySelector('[data-original]').textContent.includes('learning'));
+ assert.match(await page.locator('[data-translated]').textContent(),/学习/);
+ await page.screenshot({path:'demo-'+width+'.png',fullPage:false});
+ await page.goto(url+'/site/zh/');assert.equal(await page.locator('html').getAttribute('lang'),'zh-CN');
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'zh overflow '+width);
+ assert.equal(errors.length,0,errors.join(';'));
+ console.log('PASS site',width,'EN/ZH, overflow, keyboard, play/pause/seek, active VTT cues, console');await page.close();
+ }} finally {await browser.close();server.close()}
+})().catch(e=>{console.error(e);server.close();process.exitCode=1});
