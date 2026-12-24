@@ -13,14 +13,17 @@ async function run(){
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port+'/fixture/index.html';
  let ctx;
  try{
- ctx=await chromium.launchPersistentContext(path.join(root,'chrome-qa-exact-2'),{headless:true,executablePath,args:['--disable-extensions-except='+source,'--load-extension='+source]});
+ ctx=await chromium.launchPersistentContext(path.join(root,'chrome-qa-exact-3'),{headless:true,executablePath,args:['--disable-extensions-except='+source,'--load-extension='+source]});
  const p=await ctx.newPage();await p.goto('chrome-extension://'+idFor(source)+'/popup.html');assert.match(await p.title(),/Koe/);console.log('PASS production MV3 loads with only activeTab+scripting; popup title verified');
  await ctx.close();ctx=null;
- ctx=await chromium.launchPersistentContext(path.join(root,'chrome-qa-localhost-2'),{headless:true,executablePath,args:['--disable-extensions-except='+test,'--load-extension='+test]});
+ ctx=await chromium.launchPersistentContext(path.join(root,'chrome-qa-localhost-3'),{headless:true,executablePath,args:['--disable-extensions-except='+test,'--load-extension='+test]});
  const page=await ctx.newPage();page.setDefaultTimeout(5000);await page.goto(url);await page.waitForFunction(()=>document.querySelector('video').readyState>=2);
  let worker=ctx.serviceWorkers()[0];if(!worker)worker=await ctx.waitForEvent('serviceworker',{timeout:10000});
  const result=await worker.evaluate(async url=>{const [tab]=await chrome.tabs.query({url});if(!tab)throw Error('No fixture tab');await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js']});return (await chrome.scripting.executeScript({target:{tabId:tab.id},files:['content.js']}))[0].result;},url);
  console.log(result);assert.equal(result.adapter,'native-texttrack');assert.equal(result.tracks,2);
+ const translation=await worker.evaluate(async url=>{const [tab]=await chrome.tabs.query({url});return (await chrome.scripting.executeScript({target:{tabId:tab.id},func:async()=>{let out={api:typeof globalThis.Translator};if(out.api!=='undefined'){for(const to of ['zh','zz-invalid']){try{out[to]=await Translator.availability({sourceLanguage:'en',targetLanguage:to});}catch(e){out[to]=String(e);}}}return out;}}))[0].result;},url);
+ console.log('TRANSLATOR AVAILABILITY ONLY (no model download)',translation);
+
  const cdp=await ctx.newCDPSession(page);
  async function node(sel){const {root}=await cdp.send('DOM.getDocument',{depth:-1,pierce:true});const find=n=>n.shadowRoots?.find(r=>r.shadowRootType==='closed')||n.children?.map(find).find(Boolean);const shadow=find(root);assert(shadow,'closed shadow not found');const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:shadow.nodeId,selector:sel});assert(nodeId,sel);return (await cdp.send('DOM.resolveNode',{nodeId})).object.objectId}
  async function call(sel,fn,args=[]){const objectId=await node(sel);const r=await cdp.send('Runtime.callFunctionOn',{objectId,functionDeclaration:fn,arguments:args.map(value=>({value})),returnByValue:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value}
