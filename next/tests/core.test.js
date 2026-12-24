@@ -72,3 +72,25 @@ test("YouTube adapter remains host-scoped and reads only visible caption nodes",
   assert.equal(adapter.captionTop(),80);
   nodes=[];assert.equal(C.cueText(adapter.track),"");assert.equal(adapter.captionTop(),null);
 });
+
+test("dispose aborts an in-flight browser model request and ignores stale progress", async()=>{
+  let signal,progress=0,finish;
+  const engine={destroy(){}};
+  const api={
+    availability:async()=> "downloadable",
+    create:options=>{
+      signal=options.signal;
+      options.monitor({addEventListener(_kind,fn){finish=()=>fn({loaded:0.6});}});
+      return new Promise((resolve,reject)=>signal.addEventListener("abort",()=>reject(signal.reason),{once:true}));
+    }
+  };
+  const c=C.createLocalTranslator(api);
+  const preparation=c.prepare("en","zh",()=>progress++);
+  await Promise.resolve();await Promise.resolve();
+  assert.ok(signal && !signal.aborted);
+  c.dispose();
+  assert.equal(signal.aborted,true);
+  finish();
+  assert.equal(progress,0);
+  assert.equal(await preparation,false);
+});

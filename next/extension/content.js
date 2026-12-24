@@ -38,7 +38,7 @@ select{width:100%;cursor:pointer}button{cursor:pointer}button:focus-visible,sele
   if (youtube) { q("#from-row").hidden=false; target.disabled=true; }
   const status=q(".status"), caption=q(".caption"), original=q(".original"), second=q(".secondary");
   const panel=q(".panel"), reopen=q("#reopen");
-  let restore=[], cleanup=[], active=true, isLocal=false, frame=0, revision=0;
+  let restore=[], cleanup=[], active=true, isLocal=false, isPreparing=false, frame=0, revision=0;
   let latestOriginal="", latestTranslation="", translationBusy=false, localGeneration=0, attemptedRevision=-1;
   const translator=C.createLocalTranslator(globalThis.Translator);
   function listen(node,event,fn,opts) { node.addEventListener(event,fn,opts); cleanup.push(()=>node.removeEventListener(event,fn,opts)); }
@@ -50,13 +50,21 @@ select{width:100%;cursor:pointer}button{cursor:pointer}button:focus-visible,sele
   function selected(select) { return select.value === "" ? null : tracks[Number(select.value)] || null; }
   function show(node,text) { if (node.textContent!==text) node.textContent=text; node.hidden=!text; }
   function resetTranslation() {
-    isLocal=false; localGeneration++; translationBusy=false; translator.dispose(); latestOriginal=""; latestTranslation=""; attemptedRevision=-1;
+    isLocal=false; isPreparing=false; localGeneration++; translationBusy=false; translator.dispose(); latestOriginal=""; latestTranslation=""; attemptedRevision=-1;
     translate.disabled=false; translate.textContent="Prepare local translation";
+  }
+  // Suppress any currently visible native captions, including a previously
+  // selected default track. Restore only our own mode changes on stop.
+  function hideNativeTracks(...selectedTracks) {
+    if (youtube) return;
+    for (const track of new Set([...selectedTracks, ...tracks.filter(t => t.mode === "showing")].filter(Boolean))) {
+      restore.push(C.setHidden(track));
+    }
   }
   function applyTracks() {
     revision++; restore.splice(0).reverse().forEach(fn=>fn()); resetTranslation();
     if (source.value===target.value) target.value="";
-    if (!youtube) for (const track of new Set([selected(source),selected(target)].filter(Boolean))) restore.push(C.setHidden(track));
+    hideNativeTracks(selected(source),selected(target));
     status.textContent=youtube?"Turn on YouTube CC, then choose its language and prepare local translation.":"Existing subtitles only. No audio capture.";
     tick();
   }
@@ -126,24 +134,27 @@ select{width:100%;cursor:pointer}button{cursor:pointer}button:focus-visible,sele
   listen(video.textTracks,"removetrack",stop);
   listen(video.textTracks,"addtrack",()=>{ status.textContent="Subtitle tracks changed. Reopen Koe to refresh the list."; });
   listen(translate,"click",async()=>{
+    if (isPreparing || isLocal) {
+      resetTranslation(); tick(); status.textContent="Local translation stopped. Original subtitles remain."; return;
+    }
     if (!local.value) { status.textContent="Choose the local target language first."; return; }
     resetTranslation(); const generation=localGeneration;
     const lang=youtube?from.value:selected(source)?.language;
     if (!lang) { status.textContent="The original subtitle has no language tag."; return; }
-    translate.disabled=true; status.textContent="Preparing the browser's local language model…";
+    isPreparing=true; translate.textContent="Cancel preparation"; status.textContent="Preparing the browser's local language model…";
     try {
       const ready=await translator.prepare(lang,local.value,p=>{
         if (active&&generation===localGeneration) status.textContent="Downloading language model "+Math.round(p*100)+"%";
       });
       if (!active||generation!==localGeneration||!ready) return;
       target.value=""; // Restore an old secondary track, if any.
-      restore.splice(0).reverse().forEach(fn=>fn()); if (!youtube) restore.push(C.setHidden(selected(source)));
-      isLocal=true;latestOriginal="";latestTranslation="";revision++;
+      restore.splice(0).reverse().forEach(fn=>fn()); hideNativeTracks(selected(source));
+      isLocal=true;isPreparing=false;latestOriginal="";latestTranslation="";revision++;
       status.textContent="Local translation ready. No subtitle text leaves Koe.";
-      translate.textContent="Local translation ready"; tick();
+      translate.textContent="Stop local translation"; tick();
     } catch (error) {
       if (active&&generation===localGeneration) status.textContent=error.message || "Unable to prepare local translation.";
-    } finally { if (active&&generation===localGeneration) translate.disabled=false; }
+    } finally { if (active&&generation===localGeneration) { isPreparing=false; if(!isLocal) translate.textContent="Prepare local translation"; } }
   });
   globalThis.KoeNativeSession={stop};
   mount();applyTracks();position();

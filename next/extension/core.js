@@ -60,9 +60,9 @@
     return () => { if (track.mode === "hidden") track.mode = original; };
   }
   function createLocalTranslator(api, maxEntries=128) {
-    let engine = null, epoch=0, cache=new Map(), pending=new Map();
+    let engine = null, preparing=null, epoch=0, cache=new Map(), pending=new Map();
     function dispose() {
-      epoch++; engine?.destroy?.(); engine=null; cache.clear(); pending.clear();
+      epoch++; preparing?.abort(); preparing=null; engine?.destroy?.(); engine=null; cache.clear(); pending.clear();
     }
     return {
       dispose,
@@ -77,11 +77,22 @@
         const state=await api.availability(pair);
         if (current !== epoch) return false;
         if (state === "unavailable") throw new Error("This language pair or local model is unavailable");
-        const next=await api.create({...pair, monitor(monitor) {
-          monitor.addEventListener("downloadprogress", e => onProgress(e.loaded));
-        }});
-        if (current !== epoch) { next.destroy?.(); return false; }
-        engine=next; return true;
+        const controller=new AbortController();
+        preparing=controller;
+        try {
+          const next=await api.create({...pair, signal:controller.signal, monitor(monitor) {
+            monitor.addEventListener("downloadprogress", e => {
+              if (current===epoch && !controller.signal.aborted) onProgress(e.loaded);
+            });
+          }});
+          if (current !== epoch) { next.destroy?.(); return false; }
+          engine=next; return true;
+        } catch (error) {
+          if (current!==epoch || controller.signal.aborted) return false;
+          throw error;
+        } finally {
+          if (preparing===controller) preparing=null;
+        }
       },
       async translate(text) {
         if (!engine || !text) return "";

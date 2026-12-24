@@ -3,3 +3,8 @@ extension-qa-only/
 site-*.png
 demo-*.png
 extension-fixture.png
+qa-video/
+koe-extension-operation.webm
+extension-original-only.png
+extension-local-cancel.png
+extension-local-model.png
