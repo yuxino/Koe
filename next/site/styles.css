@@ -84,3 +84,17 @@ img,svg{max-width:100%;display:block}img{height:auto}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
 
 [hidden]{display:none!important}
+
+/* Mobile visitors retain access to the secondary navigation without a crowded header. */
+.mobile-nav{display:none}
+@media(max-width:650px){
+ .nav{position:relative}
+ .mobile-nav{display:block;position:relative}
+ .mobile-nav>summary{display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--line);border-radius:9px;cursor:pointer;list-style:none;color:var(--ink);background:var(--paper)}
+ .mobile-nav>summary::-webkit-details-marker{display:none}
+ .mobile-nav>summary svg{display:block;width:19px;height:19px}
+ .mobile-nav[open]>summary{background:var(--lilac)}
+ .mobile-nav-panel{position:absolute;z-index:12;right:0;top:43px;min-width:154px;display:grid;padding:6px;background:var(--white);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 26px #2a193b19}
+ .mobile-nav-panel a{display:block;padding:10px 11px;white-space:nowrap;border-radius:7px}
+ .mobile-nav-panel a:hover,.mobile-nav-panel a:focus-visible{background:var(--lilac)}
+}

@@ -1,4 +1,19 @@
 (() => {
+  // Preserve the visited section across the static localized pages.
+  for(const link of document.querySelectorAll('[data-locale-link]')){
+    link.addEventListener('click',()=>{
+      const hash=location.hash;
+      if(['#demo','#privacy','#faq','#main'].includes(hash))link.href=new URL(link.getAttribute('href').split('#')[0]+hash,location.href).href;
+    });
+  }
+  const mobileNav=document.querySelector('.mobile-nav');
+  if(mobileNav){
+    mobileNav.querySelectorAll('a').forEach(link=>link.addEventListener('click',()=>{mobileNav.open=false;}));
+    mobileNav.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&mobileNav.open){mobileNav.open=false;mobileNav.querySelector('summary').focus();}
+    });
+    document.addEventListener('click',event=>{if(mobileNav.open&&!mobileNav.contains(event.target))mobileNav.open=false;});
+  }
   const root=document.querySelector('[data-demo]');
   if(!root) return;
   const video=root.querySelector('video'), range=root.querySelector('input[type=range]');
