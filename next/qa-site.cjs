@@ -1,4 +1,4 @@
-const {chromium}=require(process.env.PLAYWRIGHT_PATH);
+const {chromium}=require(process.env.PLAYWRIGHT_PATH || 'playwright');
 const assert=require('node:assert/strict');
 const http=require('http'),fs=require('fs'),path=require('path');
 const root=process.cwd();
@@ -6,7 +6,7 @@ const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css'
 const server=http.createServer((req,res)=>{let p=path.resolve(root,'.'+new URL(req.url,'http://127.0.0.1').pathname);if(!p.startsWith(root+'/')){res.writeHead(403);return res.end()}if(fs.existsSync(p)&&fs.statSync(p).isDirectory())p=path.join(p,'index.html');if(!fs.existsSync(p)){res.writeHead(404);return res.end()}res.setHeader('Content-Type',mime[path.extname(p)]||'application/octet-stream');const b=fs.readFileSync(p);res.setHeader('Accept-Ranges','bytes');let m=/bytes=(\d+)-(\d*)/.exec(req.headers.range||'');if(m){const start=Number(m[1]),end=m[2]?Math.min(Number(m[2]),b.length-1):b.length-1;res.writeHead(206,{'Content-Range':'bytes '+start+'-'+end+'/'+b.length,'Content-Length':end-start+1});res.end(b.subarray(start,end+1));}else {res.setHeader('Content-Length',b.length);res.end(b)}});
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port;
- const browser=await chromium.launch({headless:true,executablePath:"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_TEST || chromium.executablePath()});
  try {for(const width of [320,390,1440]){
  const page=await browser.newPage({viewport:{width,height:900}});page.setDefaultTimeout(5000);console.log("start",width);
  const errors=[];page.on('pageerror',e=>errors.push(String(e)));

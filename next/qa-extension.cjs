@@ -1,6 +1,6 @@
-const {chromium}=require(process.env.PLAYWRIGHT_PATH), assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),http=require('http'),crypto=require('crypto');
-const root=process.cwd(), source=path.join(root,'extension'), test=path.join(root,'extension-qa-only');
-const executablePath=process.env.CHROME_TEST;
+const {chromium}=require(process.env.PLAYWRIGHT_PATH || 'playwright'), assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),http=require('http'),crypto=require('crypto'),os=require('os');
+const root=process.cwd(), source=path.join(root,'extension'), scratch=fs.mkdtempSync(path.join(os.tmpdir(),'koe-qa-')), test=path.join(scratch,'extension-qa-only');
+const executablePath=process.env.CHROME_TEST || chromium.executablePath();
 const sourceManifest=JSON.parse(fs.readFileSync(path.join(source,'manifest.json')));
 assert.deepEqual(sourceManifest.permissions,['activeTab','scripting']);assert.equal(sourceManifest.host_permissions,undefined);
 fs.mkdirSync(test,{recursive:true});fs.cpSync(source,test,{recursive:true});
@@ -13,10 +13,10 @@ async function run(){
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port+'/fixture/index.html';
  let ctx;
  try{
- ctx=await chromium.launchPersistentContext(path.join(root,'chrome-qa-exact-3'),{headless:true,executablePath,args:['--disable-extensions-except='+source,'--load-extension='+source]});
+ ctx=await chromium.launchPersistentContext(path.join(scratch,'exact'),{headless:true,executablePath,args:['--disable-extensions-except='+source,'--load-extension='+source]});
  const p=await ctx.newPage();await p.goto('chrome-extension://'+idFor(source)+'/popup.html');assert.match(await p.title(),/Koe/);console.log('PASS production MV3 loads with only activeTab+scripting; popup title verified');
  await ctx.close();ctx=null;
- ctx=await chromium.launchPersistentContext(path.join(root,'chrome-qa-localhost-3'),{headless:true,executablePath,args:['--disable-extensions-except='+test,'--load-extension='+test]});
+ ctx=await chromium.launchPersistentContext(path.join(scratch,'localhost'),{headless:true,executablePath,args:['--disable-extensions-except='+test,'--load-extension='+test]});
  const page=await ctx.newPage();page.setDefaultTimeout(5000);await page.goto(url);await page.waitForFunction(()=>document.querySelector('video').readyState>=2);
  let worker=ctx.serviceWorkers()[0];if(!worker)worker=await ctx.waitForEvent('serviceworker',{timeout:10000});
  const result=await worker.evaluate(async url=>{const [tab]=await chrome.tabs.query({url});if(!tab)throw Error('No fixture tab');await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js']});return (await chrome.scripting.executeScript({target:{tabId:tab.id},files:['content.js']}))[0].result;},url);
@@ -39,6 +39,6 @@ async function run(){
  await call('.close','function(){this.click()}');
  assert.deepEqual(await page.evaluate(()=>[...document.querySelector('video').textTracks].map(t=>t.mode)),['showing','disabled']);
  console.log('PASS real extension scripts, closed-shadow UI, native tracks + seek, minimize/reopen, native restoration; QA-only loopback host grant, not production activeTab click.');
- }finally{if(ctx)await ctx.close();server.close()}
+ }finally{if(ctx)await ctx.close();server.close();fs.rmSync(scratch,{recursive:true,force:true})}
 }
 run().catch(e=>{console.error(e);server.close();process.exitCode=1})

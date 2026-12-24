@@ -6,3 +6,14 @@ Chrome 159 on macOS, isolated headless Playwright profile; normal Chrome/Ego pro
 - PASS actual unmodified scripting flow and closed-shadow UI with QA-only copy granting loopback host access; two native tracks, seek, text render, hide/reopen, restore track modes on stop. Visual screenshot identified control overlap, fixed subtitle anchoring upward and enlarged secondary text, retested and re-inspected. QA-only manifest is not distributable.
 - PASS 9 Node core tests. In isolated Chromium extension content context, Translator API exists; English→Chinese availability was downloadable, invalid target zz-invalid was unavailable. No model downloaded and no text translated, no claim of supported local language pairs beyond availability signal. No YouTube live site validation, no Netflix/Bilibili implementation.
 - Release gate: manual toolbar gesture on isolated Chrome profile, model support/error validation, actual site-specific verification using authorized silent material, final official site deployment path and independent CI review. Do not tag, merge or deploy until passed. Preserve existing production root and legacy installer.
+
+## Repeatable preview CI
+From next/:
+```
+npm ci
+npx playwright install --with-deps chromium
+npm run qa
+```
+Use Linux CI for this browser-only test suite (syntax, nine core unit tests, actual site and extension browser fixture). On an existing macOS installation, CHROME_TEST may point to a dedicated Chrome-for-Testing binary. Tests use temporary isolated Chromium profiles and never modify the daily Chrome/Ego profile. Translation availability is observed without downloading a model. A QA-only localhost host grant does not validate the real toolbar gesture. Online YouTube/Bilibili/Netflix support remains outside the tested scope.
+
+The prior legacy macOS CI job was cancelled before assigning a runner or executing a step. The native-caption preview now has an independent Ubuntu job; the existing production workflow is unchanged.
