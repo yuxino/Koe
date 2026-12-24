@@ -17,3 +17,5 @@ npm run qa
 Use Linux CI for this browser-only test suite (syntax, nine core unit tests, actual site and extension browser fixture). On an existing macOS installation, CHROME_TEST may point to a dedicated Chrome-for-Testing binary. Tests use temporary isolated Chromium profiles and never modify the daily Chrome/Ego profile. Translation availability is observed without downloading a model. A QA-only localhost host grant does not validate the real toolbar gesture. Online YouTube/Bilibili/Netflix support remains outside the tested scope.
 
 The prior legacy macOS CI job was cancelled before assigning a runner or executing a step. The native-caption preview now has an independent Ubuntu job; the existing production workflow is unchanged.
+
+The first independent run reached the Linux runner and installed npm dependencies but Playwright 1.59.1 cannot provision Chromium on ubuntu-latest (26.04). Pin Ubuntu 24.04 rather than bypass browser provisioning or skip tests.
