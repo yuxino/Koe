@@ -26,3 +26,5 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run qa
+      - run: npm run package:preview
+      - run: unzip -tq dist/Koe-native-preview-0.1.0.zip

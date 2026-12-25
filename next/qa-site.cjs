@@ -56,8 +56,8 @@ const server=http.createServer((req,res)=>{let p=path.resolve(root,'.'+new URL(r
  await page.locator('footer [data-locale-link]').click();assert.match(page.url(),/\/site\/#demo$/);
  await page.locator('header .brand').click();assert.match(page.url(),/\/site\/$/);
  // Validate the external CTA destination without fetching third-party content in CI.
- let external=false;await page.route('https://github.com/yuxino/Koe',route=>{external=true;return route.fulfill({status:200,body:'External navigation destination verified'})});
- await page.locator('.hero .btn-secondary').click();assert.equal(external,true);assert.equal(page.url(),'https://github.com/yuxino/Koe');
+ let external=false;await page.route('https://github.com/yuxino/Koe/pull/2',route=>{external=true;return route.fulfill({status:200,body:'External navigation destination verified'})});
+ await page.locator('.hero .btn-secondary').click();assert.equal(external,true);assert.equal(page.url(),'https://github.com/yuxino/Koe/pull/2');
  await page.goto(url+'/site/zh/');
 
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'zh overflow '+width);

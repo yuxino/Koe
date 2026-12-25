@@ -30,3 +30,6 @@ The first independent run reached the Linux runner and installed npm dependencie
 ## Visitor-navigation follow-up
 The 320px/390px header previously hid secondary navigation entirely. Added a compact mobile menu, with keyboard focus/Escape and selection/outside-click dismissal. Language switches now preserve known section anchors (#demo, #privacy, #faq, #main), and the keyboard skip link focuses main.
 On isolated Chrome at 320, 390, and 1440 px, clicked the main CTA, physical slider at about 2.55 seconds and verified VTT, desktop/mobile how-it-works and FAQ navigation, each of five FAQ disclosures, footer demo and language links, language/hash preservation, home brand, and GitHub CTA. External destination was intercepted in QA to verify the exact outgoing URL without fetching third-party content. No overflow or page errors. Mobile menu screenshot was reviewed.
+
+## Real user-browser update
+The exact Ego toolbar gesture, real local EN→ZH output and an online Wikimedia Commons native-caption player passed. See EGO-QA.md (including actual machine translation errors, media limitations and removal of the temporary installation). A separate preview ZIP packaging command and original toolbar icon are now provided; no release/publish.

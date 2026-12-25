@@ -7,7 +7,9 @@
     "check": "node --check extension/core.js && node --check extension/content.js && node --check extension/popup.js && node --check site/assets/caption-core.js && node --check site/demo.js",
     "qa:site": "node qa-site.cjs",
     "qa:extension": "node qa-extension.cjs",
-    "qa": "npm run check && npm test && npm run qa:site && npm run qa:extension"
+    "qa": "npm run check && npm test && npm run qa:site && npm run qa:extension",
+    "fixture": "node scripts/serve-fixture.cjs",
+    "package:preview": "node scripts/package-preview.cjs"
   },
   "devDependencies": {
     "playwright": "1.59.1"

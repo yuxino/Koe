@@ -19,3 +19,5 @@ Read RESEARCH.md for findings and the boundaries of direct visual evidence.
 - Both HTML pages: local links/assets/anchors, unique IDs, heading, SEO and schema, alternate language links, track count, image labels and button closure passed static checks.
 - Node syntax check and 9 native-caption-core unit tests passed. FFprobe reports only H.264 video, no audio stream.
 - Browser runtime and visual QA initially blocked in cloud; subsequently passed local Chrome 159 at 320/390/1440 with real VTT, playback, pause, seek and keyboard actions. See ../QA.md. Production extension gesture and live sites remain unverified.
+
+Actual Ego user-browser toolbar and model tests passed, including a real Wikimedia Commons native-caption player. See ../EGO-QA.md; YouTube/Bilibili/Netflix compatibility is not verified. Preview source CTA goes to draft PR #2 rather than stale legacy install.

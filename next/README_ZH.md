@@ -1,13 +1,19 @@
-# Koe 重启验证原型
+# Koe 原生字幕重启预览
 
-**这是隔离原型，不是已发布版本，不修改 GitHub 仓库或旧版本。**
+保留原字幕，一起读懂两种语言。
 
-目标：浏览器直接读取合法可访问的原生字幕，支持双轨字幕和显式启用的 Chrome 本地翻译，不再依赖 macOS Helper、Whisper 语音识别模型或付费 API。网站没有文字字幕时，坦诚提示无法使用，引导到 Mimi。
+这是 [草稿 PR #2](https://github.com/yuxino/Koe/pull/2) 中的免费浏览器版预览，不是旧 Koe 的替代升级，也还没有新商店版本。
 
-已实现 HTML5 TextTrack 读取双轨及原字幕状态恢复、实验性 YouTube 可见 CC 读取（只读用户已打开显示的字幕）、本地翻译可用性与模型准备、缓存及过期请求防护。仅申请 `activeTab` 和 `scripting` 权限，不抓取音频、Cookie 或 DRM，不发送字幕内容到外部服务。
+## 已实测
 
-运行 `node --test tests/core.test.js`，9 项通过。浏览器实际安装、直播网站和语言模型未实测，因为隔离环境中 Chromium 可执行文件缺失。Netflix、B 站尚未实现，不得提前宣传支持。英文 README 记录完整验证步骤、局限、路线和角色设计方向。
+- HTML5 可访问的文字字幕轨：双轨显示、播放暂停、拖动进度、停止恢复原生字幕。
+- **Ego 真实浏览器入口**：临时加载原样 MV3、工具栏点击授权，本地英译中模型实际输出。无需账号、付费 API、麦克风或云翻译。测试结束后已卸载。
+- **真实外站**：Wikimedia Commons 的 [1903 年公有领域无音轨版《火车大劫案》](https://commons.wikimedia.org/wiki/File:The_Great_Train_Robbery_(1903)_-_yt.webm)，识别 English 原生 CC，实际显示原文和本地生成的中文译文。
 
-用本项目原生生成的 6 秒无声视频和中英文 VTT 作为回归测试素材，不涉及外部视频版权。Chrome 先加载 `extension/` 为解压缩扩展，然后在项目根目录运行 `python3 -m http.server 8770 --bind 127.0.0.1`，访问 `http://127.0.0.1:8770/fixture/` 后进行播放、拖动进度、双轨选择、停止及字幕恢复测试。
+浏览器模型可能译错词，例如 caption 曾译成“标题”；英译中一次成功不代表所有语言、网站和设备都支持。YouTube 可见 CC 仍是实验性，B 站、Netflix 尚未实现。无可访问文字字幕时无法使用，请改用 [Mimi](https://github.com/yuxino/Mimi) 语音识别。
 
-角色采用原创解释者形象：紫黑短发、淡紫双线围巾、字幕形发夹，配墨色/淡紫/青绿；独立 SVG 线条标识，无 Emoji。后续需要生成和审核正式插画，而不是把原型图当成最终角色。
+## 本地试用
+
+在 Chromium 扩展管理中加载 `extension/` 为临时解压缩扩展（仅 `activeTab` 和 `scripting`）。从 `next/` 执行 `npm run fixture`，打开输出的本地地址，点击 Koe → Open subtitles on this tab。可选择两种原生字幕，也可手动启用浏览器本地翻译；首次可能下载免费模型。
+
+运行 `npm ci`、`npx playwright install --with-deps chromium`、`npm run qa` 执行自动化。详见 [QA](QA.md)、[真实 Ego 验收记录](EGO-QA.md) 和 [竞品调研](site/RESEARCH.md)。`npm run package:preview` 仅生成独立预览 ZIP，不发布，不改旧版本和官网；旧用户升级、正式分发和主要网站兼容还需评审。
