@@ -1,4 +1,4 @@
-# Koe Beta 0.1.1
+# Koe Beta 0.1.2
 
 把原文留在画面里，再加一条现成字幕或本地译文。这个版本在 [草稿 PR #2](https://github.com/yuxino/Koe/pull/2) 的 `next/` 里，与 Koe 1.9.6 和 Helper 分开使用。
 
@@ -8,7 +8,7 @@
 
 ## 在其他网页上使用
 
-1. 运行 `npm run package:preview`。把 `dist/Koe-Beta-0.1.1.zip` 解压到新文件夹。在允许加载未打包扩展的 Chromium 浏览器里选择含 `manifest.json` 的目录。请保留原来的 Koe 和设置。
+1. 运行 `npm run package:preview`。把 `dist/Koe-Beta-0.1.2.zip` 解压到新文件夹。在允许加载未打包扩展的 Chromium 浏览器里选择含 `manifest.json` 的目录。请保留原来的 Koe 和设置。
 2. 运行 `npm run fixture`，打开终端显示的本机地址。点击工具栏里的「Koe Beta」和「在当前页打开字幕」。仅使用 `activeTab` 和 `scripting` 两项权限。
 3. 选原文和第二条字幕。点「收起」保留字幕，点「停止 Koe」恢复原生轨道。卸载时只移除「Koe Beta」。
 4. 试本地翻译时，先选目标语言。浏览器缺少语言包时，点「下载并翻译」才开始下载。取消准备会终止本次请求，后续下载与缓存由浏览器管理。浏览器或语言组合不支持时，可以继续看原有字幕。

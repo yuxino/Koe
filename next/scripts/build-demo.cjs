@@ -15,6 +15,7 @@ const html = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src blob:; base-uri 'none'; form-action 'none'">
 <title>Koe Beta</title>
+<link rel="icon" type="image/png" sizes="32x32" href="data:image/png;base64,${base64('extension/icons/icon-32.png')}">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#fbf9f5;color:#24202c;font:16px/1.55 system-ui,sans-serif}
@@ -41,7 +42,7 @@ button:focus-visible{outline:3px solid #7655c0;outline-offset:3px}
 <body>
 <main>
   <section>
-    <header><img src="data:image/png;base64,${base64('extension/icons/icon-48.png')}" width="36" height="36" alt="">Koe <span>Beta · ${require('../extension/manifest.json').version}</span></header>
+    <header><img src="data:image/png;base64,${base64('extension/icons/icon-128.png')}" width="36" height="36" alt="">Koe <span>Beta · ${require('../extension/manifest.json').version}</span></header>
     <h1 data-zh="安静的花园">A quiet garden</h1>
     <p data-zh="免安装体验 · 6 秒原创无声短片，内含英文和简体中文字幕。">No installation needed · Six seconds of silent video with English and Chinese captions.</p>
     <div id="player">

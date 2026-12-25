@@ -5,6 +5,8 @@
   const zh=/^zh(?:-|$)/i.test(navigator.language);
   const t=(en,cn)=>zh?cn:en;
   const player=C.youtubeAdapter(document,location.hostname);
+  const watchKey=()=>player && [location.pathname,new URLSearchParams(location.search).get("v")].join(":");
+  const initialWatch=watchKey();
   const nativeVideo=C.chooseVideo(player?[player.video]:document.querySelectorAll("video"));
   const youtube=nativeVideo ? null : player;
   const video=nativeVideo || youtube?.video;
@@ -160,23 +162,36 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
     from.parentNode.hidden=!!C.language(selected(source)?.language);
     applyModes(); checkPack(); tick();
   }
+  function stillWatching() {
+    if (active && (!video.isConnected || watchKey()!==initialWatch)) stop();
+    return active;
+  }
+  function suspended() { return video.seeking || player?.problem()==="ad"; }
   function tick() {
-    if (!active || nativeOnly) return;
-    const ad=player?.problem()==="ad";
-    const current=ad?"":C.cueText(selected(source));
+    if (!stillWatching() || nativeOnly) return;
+    const pausedCaptions=suspended();
+    const current=pausedCaptions?"":C.cueText(selected(source));
     show(original,youtube?"":current);
-    if (!isLocal) {show(second,ad?"":C.cueText(selected(target)));return;}
+    if (!isLocal) {show(second,pausedCaptions?"":C.cueText(selected(target)));return;}
     if (latestOriginal!==current) {latestOriginal=current; latestTranslation=""; revision++;}
     show(second,latestTranslation);
     if (!current||latestTranslation||translationBusy||attemptedRevision===revision) return;
     const expected=revision,session=generation;
     translationBusy=true; attemptedRevision=expected;
+    // A seek or CC toggle may precede our next animation frame. Check the
+    // visible cue again before displaying either a result or an error.
+    function stillCurrent() {
+      if (!stillWatching() || session!==generation || expected!==revision) return false;
+      if (!suspended() && C.cueText(selected(source))===current) return true;
+      tick();
+      return false;
+    }
     translator.translate(current).then(result=>{
-      if (active&&revision===expected&&session===generation) {
+      if (stillCurrent()) {
         latestTranslation=result; show(second,result);
       }
     }).catch(()=>{
-      if (active&&session===generation&&revision===expected) {
+      if (stillCurrent()) {
         resetTranslation(); failure({code:"start"}); tick();
       }
     }).finally(()=>{
@@ -188,8 +203,7 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
   }
   let lastPosition="",lastPoll=0;
   function position() {
-    if (!active) return;
-    if (!video.isConnected) { stop(); return; }
+    if (!stillWatching()) return;
     frame=requestAnimationFrame(position);
     const now=performance.now();
     if (nativeOnly||now-lastPoll<120) return;
@@ -237,8 +251,10 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
   listen(minimize,"click",()=>{panel.hidden=true;reopen.hidden=false;});
   listen(reopen,"click",()=>{panel.hidden=false;reopen.hidden=true;});
   listen(document,"fullscreenchange",mount);
+  listen(window,"pagehide",stop);
   listen(video,"enterpictureinpicture",mount);
   listen(video,"leavepictureinpicture",mount);
+  listen(video,"seeking",tick);
   listen(video,"seeked",tick);
   listen(video,"emptied",stop);
   for (const track of tracks) listen(track,"cuechange",tick);

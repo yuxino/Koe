@@ -29,3 +29,11 @@ These checks establish handoff and recovery. They do not verify native glyph pla
 - This was an isolated-world run of the extension scripts, separate from the real toolbar check on loopback. No ad was observed at either sample. Ads, CC off and missing CC have simulated regressions only. No broad compatibility, continuous playback, live streams, iframe, Netflix or Bilibili claim.
 
 The previous [Ego session](EGO-QA.md) covers Wikimedia Commons. [Earlier automated QA](QA.md) is historical. This candidate remains a draft. No production update, website deployment or store publication.
+
+## 0.1.2 follow-up
+
+The toolbar and favicon use a close crop of the Koe portrait. The popup, offline demo and preview site use the full icon with the lowercase wordmark. The package test checks the four PNG dimensions and compares the preview assets with the extension.
+
+Five deterministic regressions use a delayed translation response and the shipped content script. They cover a seek in progress, a cue changing just after the seek, switching CC off and back on, a reused player with a different YouTube watch ID, and leaving the page. All five reproduced an obsolete line being written to the overlay before the fix. The new session checks the visible cue before accepting a reply and ends on navigation to a different video. Reopen Koe for that video.
+
+The 0.1.1 device and language pack observations above are historical. Repeating a test on a cached pair does not measure a fresh download.

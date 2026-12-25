@@ -6,6 +6,26 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+test('the toolbar, popup and preview pages use the same Koe artwork at the right sizes', () => {
+  const read = name => fs.readFileSync(path.join(__dirname, '..', name));
+  const manifest = require('../extension/manifest.json');
+  for (const size of [16, 32, 48, 128]) {
+    const name = manifest.icons[size];
+    const png = read('extension/' + name);
+    assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a');
+    assert.equal(png.readUInt32BE(16), size);
+    assert.equal(png.readUInt32BE(20), size);
+    if (size <= 32) assert.equal(manifest.action.default_icon[size], name);
+  }
+  assert.match(read('extension/popup.html').toString(), /src="icons\/icon-128\.png"/);
+  assert.deepEqual(read('site/assets/koe-favicon.png'), read('extension/icons/icon-32.png'));
+  assert.deepEqual(read('site/assets/koe-icon.png'), read('extension/icons/icon-128.png'));
+  for (const site of ['site/index.html', 'site/zh/index.html']) {
+    assert.match(read(site).toString(), /assets\/koe-favicon\.png/);
+    assert.match(read(site).toString(), /assets\/koe-icon\.png/);
+  }
+});
+
 function fixture(t) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'koe-beta-test-'));
   t.after(() => fs.rmSync(cwd, {recursive: true, force: true}));

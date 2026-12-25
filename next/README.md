@@ -1,4 +1,4 @@
-# Koe Beta 0.1.1
+# Koe Beta 0.1.2
 
 Read the original captions with a second track or an on-device translation. The [draft](https://github.com/yuxino/Koe/pull/2) lives under `next/` and runs independently of Koe 1.9.6 and Helper.
 
@@ -8,7 +8,7 @@ Run `node scripts/build-demo.cjs` and open `dist/Koe-Beta-Try.html`. The file co
 
 ## Try the extension
 
-1. Run `npm run package:preview`. Extract `dist/Koe-Beta-0.1.1.zip` into a new folder. In a Chromium browser that permits unpacked extensions, load the folder containing `manifest.json`. Keep any existing Koe installation and its files separate.
+1. Run `npm run package:preview`. Extract `dist/Koe-Beta-0.1.2.zip` into a new folder. In a Chromium browser that permits unpacked extensions, load the folder containing `manifest.json`. Keep any existing Koe installation and its files separate.
 2. Run `npm run fixture`, open the printed loopback URL and click **Koe Beta** in the browser toolbar. Choose **Open subtitles on this tab**. The extension requests only `activeTab` and `scripting`.
 3. Select the original and optional second subtitle track. **Hide** collapses the controls. **Stop Koe** restores the native track modes. To uninstall, remove only **Koe Beta** from the Extensions page.
 4. To try translation, choose a different target language. The browser checks for a language pack first. A missing pack requires **Download and translate**. Cancelling stops Koe's request. The browser controls any continuing download and its cache. If the browser or language pair is unsupported, use the original tracks.

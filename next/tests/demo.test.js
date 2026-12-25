@@ -25,7 +25,11 @@ test('the offline demo embeds the exact extension scripts, original media and bo
   for (const file of ['fixture.mp4', 'fixture.webp', 'en.vtt', 'zh.vtt']) {
     assert.ok(html.includes(read('fixture/' + file, 'base64')), file);
   }
-  assert.match(html, /Content-Security-Policy" content="default-src 'none';/);
+  const icon = size => 'data:image/png;base64,' + read('extension/icons/icon-' + size + '.png', 'base64');
+  assert.ok(html.includes(`<link rel="icon" type="image/png" sizes="32x32" href="${icon(32)}">`), 'embedded favicon');
+  assert.ok(html.includes(`<header><img src="${icon(128)}" width="36" height="36"`), 'high-density brand mark');
+  assert.equal(html.match(/Content-Security-Policy" content="([^"]+)"/)?.[1],
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src blob:; base-uri 'none'; form-action 'none'");
   assert.doesNotMatch(html, /(?:src|href|poster)="(?!data:)|\b(?:fetch|XMLHttpRequest|WebSocket)\s*\(/i);
 });
 
