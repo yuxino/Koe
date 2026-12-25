@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Koe — Native subtitles (prototype)",
-  "description": "Read existing video captions and display two languages. No microphone, audio capture or external translation service.",
-  "version": "0.1.0",
+  "name": "Koe Beta",
+  "description": "Keep the original captions and add a second subtitle track or an on-device translation. No audio capture or paid API key.",
+  "version": "0.1.1",
   "permissions": [
     "activeTab",
     "scripting"
   ],
   "action": {
-    "default_title": "Koe",
+    "default_title": "Koe Beta",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",

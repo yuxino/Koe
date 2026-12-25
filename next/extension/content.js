@@ -2,159 +2,281 @@
   "use strict";
   globalThis.KoeNativeSession?.stop();
   const C=globalThis.KoeNativeCore;
-  const nativeVideo=C.chooseVideo(document.querySelectorAll("video"));
-  const youtube=nativeVideo ? null : C.youtubeAdapter(document, location.hostname);
+  const zh=/^zh(?:-|$)/i.test(navigator.language);
+  const t=(en,cn)=>zh?cn:en;
+  const player=C.youtubeAdapter(document,location.hostname);
+  const nativeVideo=C.chooseVideo(player?[player.video]:document.querySelectorAll("video"));
+  const youtube=nativeVideo ? null : player;
   const video=nativeVideo || youtube?.video;
-  if (!video) return {ok:false, reason:"No visible video with accessible native subtitle tracks was found. Try enabling the site's captions first."};
+  if (!video) return {ok:false,reason:t("No visible video with accessible subtitles. Open the video page and turn on captions first.","没找到可读取的字幕。请在视频原网页打开字幕后重试。")};
+  const problems={
+    ad:t("Wait for the YouTube ad to finish, then reopen Koe.","等 YouTube 广告结束后再打开 Koe。"),
+    missing:t("YouTube captions are unavailable here. Try another video.","此视频暂时没有可用的 YouTube 字幕。请换一个视频试试。"),
+    off:t("Turn on CC in YouTube, then reopen Koe.","请先打开 YouTube 的 CC 字幕，再打开 Koe。")
+  };
+  const problem=player?.problem();
+  if (problem==="ad" || (youtube && problem)) return {ok:false,reason:problems[problem]};
   const tracks=youtube?[youtube.track]:[...video.textTracks].filter(C.isCaption);
-  if (!tracks.length) return {ok:false,reason:"No accessible subtitle track. Koe does not transcribe audio."};
+  if (!tracks.length) return {ok:false,reason:t("No accessible subtitle track. Koe does not transcribe audio.","没有可读取的字幕轨。Koe 不录音转写。")};
+
+  // Build nodes directly so pages enforcing Trusted Types can display the panel.
   const host=document.createElement("div");
   const root=host.attachShadow({mode:"closed"});
-  root.innerHTML=`<style>
-:host{all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;font-family:system-ui,sans-serif;color:#fff}
-.panel{position:absolute;pointer-events:auto;box-sizing:border-box;width:min(310px,calc(100vw - 20px));top:16px;right:16px;padding:12px 14px;border-radius:16px;background:#181724f5;color:#fbfafc;box-shadow:0 6px 30px #0003;font-size:13px;line-height:1.45}
-.title{display:flex;gap:8px;align-items:center;justify-content:space-between;font-weight:700;font-size:15px}.title strong{letter-spacing:.01em}
-label{display:block;margin:9px 0 3px;color:#dad4e6}
-select,button{font:inherit;border:1px solid #ffffff36;color:inherit;background:#312d42;border-radius:8px;padding:7px;box-sizing:border-box}
-select{width:100%;cursor:pointer}button{cursor:pointer}button:focus-visible,select:focus-visible{outline:2px solid #c0adff;outline-offset:2px}.close{padding:2px 7px;background:transparent;font-size:18px}
-.actions{display:flex;align-items:center;gap:6px;margin-top:10px}.primary{background:#bfa6ff;color:#201634;font-weight:650;flex:1;border:none}
-.status{color:#cdc2e4;font-size:11px;margin-top:7px;min-height:1.4em}
-.caption{display:flex;align-items:center;justify-content:end;flex-direction:column;gap:4px;position:absolute;transform:translateY(-100%);text-align:center;pointer-events:none;padding:0 12px;box-sizing:border-box}
+  function add(parent,tag,attrs={},text="") {
+    const el=document.createElement(tag);
+    for (const [key,value] of Object.entries(attrs)) el.setAttribute(key,value);
+    el.textContent=text;
+    parent.append(el);
+    return el;
+  }
+  add(root,"style",{},`
+:host{all:initial;position:fixed;inset:0;margin:0;border:0;padding:0;width:auto;height:auto;background:transparent;z-index:2147483647;pointer-events:none;font-family:system-ui,sans-serif;color:#fff}
+.panel{position:absolute;pointer-events:auto;box-sizing:border-box;width:min(310px,calc(100vw - 24px));max-height:calc(100vh - 32px);overflow:auto;top:16px;right:12px;padding:15px 16px;border-radius:16px;background:#181724f7;color:#fbfafc;box-shadow:0 6px 30px #0003;font-size:13px;line-height:1.45}
+.title{display:flex;align-items:center;justify-content:space-between;font-size:16px}
+label{display:block;margin:10px 0 4px;color:#dad4e6}
+select,button{font:inherit;border:1px solid #ffffff36;color:inherit;background:#312d42;border-radius:8px;padding:7px;box-sizing:border-box;cursor:pointer}
+select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c0adff;outline-offset:2px}.close{padding:1px 7px;background:transparent;font-size:18px}
+.actions{display:flex;gap:6px;margin-top:12px}.primary{background:#c9b5ff;color:#201634;font-weight:650;flex:1;border:none}
+:disabled{opacity:.58;cursor:default}
+.status,.notice{color:#e2daef;font-size:12px;margin-top:9px}
+#reopen{position:absolute;top:12px;right:12px;pointer-events:auto;background:#181724ef;color:#fff;border-radius:20px;padding:6px 14px}
+.caption{display:flex;align-items:center;flex-direction:column;gap:4px;position:absolute;transform:translateY(-100%);text-align:center;pointer-events:none;padding:0 12px;box-sizing:border-box}
 .line{font-weight:650;font-size:clamp(16px,3vw,28px);line-height:1.3;color:#fff;white-space:pre-wrap;overflow-wrap:anywhere;max-width:96%;-webkit-text-stroke:.3px #222;text-shadow:0 1px 3px #000,0 0 7px #0009}
 .secondary{font-size:clamp(15px,2.5vw,24px);color:#fff1c5}
 [hidden]{display:none!important}
-</style>
-<div class="panel">
-<div class="title"><strong>Koe · Subtitles</strong><button class="close" aria-label="Stop Koe">×</button></div>
-<label for="source">Original</label><select id="source"></select>
-<label for="target">Second language</label><select id="target"><option value="">None</option></select>
-<div id="from-row" hidden><label for="from">Original subtitle language</label><select id="from"><option value="">Select the active CC language</option><option value="zh">中文</option><option value="zh-Hant">繁體中文</option><option value="en">English</option><option value="ja">日本語</option><option value="ko">한국어</option><option value="es">Español</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="pt">Português</option></select></div><label for="local">Or translate locally</label><select id="local"><option value="">Select a language</option><option value="zh">中文</option><option value="zh-Hant">繁體中文</option><option value="en">English</option><option value="ja">日本語</option><option value="ko">한국어</option><option value="es">Español</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="pt">Português</option></select>
-<div class="actions"><button class="primary" id="translate">Prepare local translation</button><button id="minimize">Hide</button></div>
-<div class="status" role="status">Existing subtitles only. No audio capture.</div>
-</div><div class="caption" aria-live="off"><div class="line original" hidden></div><div class="line secondary" hidden></div></div>
-<button id="reopen" aria-label="Open Koe settings" hidden style="position:absolute;top:12px;right:12px;pointer-events:auto;background:#181724ef;color:#fff;border-radius:20px;padding:6px 14px">Koe</button>`;
-  const q=s=>root.querySelector(s);
-  const source=q("#source"), target=q("#target"), local=q("#local"), from=q("#from"), translate=q("#translate");
-  if (youtube) { q("#from-row").hidden=false; target.disabled=true; }
-  const status=q(".status"), caption=q(".caption"), original=q(".original"), second=q(".secondary");
-  const panel=q(".panel"), reopen=q("#reopen");
-  let restore=[], cleanup=[], active=true, isLocal=false, isPreparing=false, frame=0, revision=0;
-  let latestOriginal="", latestTranslation="", translationBusy=false, localGeneration=0, attemptedRevision=-1;
-  const translator=C.createLocalTranslator(globalThis.Translator);
-  function listen(node,event,fn,opts) { node.addEventListener(event,fn,opts); cleanup.push(()=>node.removeEventListener(event,fn,opts)); }
-  function addOption(select,value,label) {
-    const option=document.createElement("option"); option.value=value; option.textContent=label; select.append(option);
+`);
+  const panel=add(root,"div",{class:"panel"});
+  const title=add(panel,"div",{class:"title"});
+  add(title,"strong",{},"Koe · "+t("Subtitles","字幕"));
+  const close=add(title,"button",{class:"close","aria-label":t("Stop Koe","停止 Koe")},"×");
+  const languages=[
+    ["zh","简体中文"],["zh-Hant","繁體中文"],["en","English"],["ja","日本語"],
+    ["ko","한국어"],["es","Español"],["fr","Français"],["de","Deutsch"],["pt","Português"]
+  ];
+  function select(id,label,options=[]) {
+    const row=add(panel,"div");
+    add(row,"label",{for:id},label);
+    const el=add(row,"select",{id});
+    for (const [value,name] of options) add(el,"option",{value},name);
+    return el;
   }
-  tracks.forEach((track,index)=>{ addOption(source,String(index),C.trackLabel(track)); addOption(target,String(index),C.trackLabel(track)); });
+  const choices=tracks.map((track,i)=>[String(i),C.trackLabel(track)]);
+  const source=select("source",t("Original","原文字幕"),choices);
   source.value=String(Math.max(0,tracks.findIndex(track=>track.mode==="showing")));
-  function selected(select) { return select.value === "" ? null : tracks[Number(select.value)] || null; }
-  function show(node,text) { if (node.textContent!==text) node.textContent=text; node.hidden=!text; }
-  function resetTranslation() {
-    isLocal=false; isPreparing=false; localGeneration++; translationBusy=false; translator.dispose(); latestOriginal=""; latestTranslation=""; attemptedRevision=-1;
-    translate.disabled=false; translate.textContent="Prepare local translation";
+  source.parentNode.hidden=!!youtube;
+  const target=select("target",t("Second subtitle track","第二条字幕"),[["",t("None","无")],...choices]);
+  target.parentNode.hidden=tracks.length<2;
+  const from=select("from",youtube?t("YouTube CC language","YouTube CC 字幕语言"):t("Original language","原文语言"),[["",t("Choose a language","选择语言")],...languages]);
+  const local=select("local",t("Translate on this device","本地翻译"),[["",t("Off","关闭")],...languages]);
+  const actions=add(panel,"div",{class:"actions"});
+  const startLabel=t("Start translation","开始翻译");
+  const translate=add(actions,"button",{id:"translate",class:"primary"},startLabel);
+  const minimize=add(actions,"button",{id:"minimize"},t("Hide","收起"));
+  const status=add(panel,"div",{class:"status",role:"status"});
+  const notice=add(panel,"div",{class:"notice",role:"status"});
+  const caption=add(root,"div",{class:"caption","aria-live":"off"});
+  const original=add(caption,"div",{class:"line original"});
+  const second=add(caption,"div",{class:"line secondary"});
+  const reopen=add(root,"button",{id:"reopen","aria-label":t("Open Koe settings","打开 Koe 设置")},"Koe");
+  reopen.hidden=true;
+  const errors={
+    unsupported:t("This browser can’t translate here. You can still use the video’s own captions.","当前浏览器无法在此页翻译，仍可使用视频原有的字幕。"),
+    unavailable:t("This language pair isn’t available here. Try another language.","当前环境不支持这组语言，请换一种语言。"),
+    same:t("Choose a language different from the original.","请选择与原文不同的语言。"),
+    invalid:t("Choose the language of the original captions.","请先选择原文字幕的语言。"),
+    check:t("Couldn’t check the language pack. Try again.","暂时无法检查语言包，请重试。"),
+    download:t("The pack didn’t download. Check your connection and free space, then retry.","语言包下载失败。请检查网络和可用空间后重试。"),
+    activation:t("Click again to allow the browser to start translation.","请再点一次，让浏览器启动本地翻译。"),
+    start:t("Translation didn’t start. Retry or keep watching with the original captions.","翻译未启动。可以重试，或继续看原字幕。")
+  };
+  let restore=[],cleanup=[],active=true,isLocal=false,isPreparing=false,frame=0,revision=0;
+  let latestOriginal="",latestTranslation="",translationBusy=false,generation=0,attemptedRevision=-1;
+  let nativeOnly=false,checking=false,packState=null;
+  const translator=C.createLocalTranslator(globalThis.Translator);
+  function listen(node,event,fn) {
+    node.addEventListener(event,fn);
+    cleanup.push(()=>node.removeEventListener(event,fn));
   }
-  // Suppress any currently visible native captions, including a previously
-  // selected default track. Restore only our own mode changes on stop.
-  function hideNativeTracks(...selectedTracks) {
+  function selected(el) { return el.value==="" ? null : tracks[Number(el.value)]; }
+  function sourceLanguage(){return from.parentNode.hidden ? selected(source).language : from.value;}
+  function show(node,text) {
+    if (node.textContent!==text) node.textContent=text;
+    if (node.hidden!==!text) node.hidden=!text;
+  }
+  function resetTranslation() {
+    generation++; isLocal=false; isPreparing=false; checking=false;
+    translator.dispose(); latestOriginal=""; latestTranslation=""; translationBusy=false; attemptedRevision=-1;
+    translate.disabled=false; translate.textContent=startLabel;
+  }
+  function failure(error) {
+    status.textContent=errors[error.code] || errors.start;
+    translate.disabled=["same","unavailable","unsupported","invalid"].includes(error.code);
+    translate.hidden=translate.disabled;
+    translate.textContent=t("Try again","重试");
+  }
+  async function checkPack() {
+    const current=generation;
+    packState=null;
+    translate.textContent=startLabel;
+    translate.hidden=!local.value;
+    if (!local.value) {
+      status.textContent=youtube?t("Only visible YouTube captions are translated.","只翻译 YouTube 正在显示的字幕。"):t("Uses existing captions. No audio capture.","只读现有字幕，不录音。");
+      return;
+    }
+    if (!sourceLanguage()) {failure({code:"invalid"});return;}
+    checking=true; translate.disabled=true;
+    status.textContent=t("Checking language pack…","正在检查语言包…");
+    try {
+      const state=await translator.check(sourceLanguage(),local.value);
+      if (!active||generation!==current) return;
+      packState=state;
+      translate.disabled=false;
+      if (state==="available") {
+        status.textContent=t("Ready on this device. Captions stay here.","本机已有语言包，字幕只在本地处理。");
+      } else {
+        translate.textContent=state==="downloadable"?t("Download and translate","下载并翻译"):t("Continue setup","继续准备");
+        status.textContent=state==="downloadable"?t("The browser needs to download a free language pack first.","首次使用需由浏览器联网下载免费语言包。"):t("The browser is downloading this language pack.","浏览器正在下载此语言包。");
+      }
+    } catch(error) {
+      if (active&&generation===current) failure(error);
+    } finally { if (generation===current) checking=false; }
+  }
+  function restoreTracks(){restore.splice(0).reverse().forEach(fn=>fn());}
+  function applyModes() {
+    restoreTracks();
     if (youtube) return;
-    for (const track of new Set([...selectedTracks, ...tracks.filter(t => t.mode === "showing")].filter(Boolean))) {
-      restore.push(C.setHidden(track));
+    const first=selected(source),secondTrack=selected(target);
+    const visible=tracks.filter(track=>track.mode==="showing");
+    const pip=document.pictureInPictureElement===video;
+    for (const track of new Set([first,secondTrack,...visible].filter(Boolean))) {
+      const native=nativeOnly && (track===first || (!pip && track===secondTrack));
+      restore.push(C.setMode(track,native?"showing":"hidden"));
     }
   }
   function applyTracks() {
-    revision++; restore.splice(0).reverse().forEach(fn=>fn()); resetTranslation();
+    revision++; resetTranslation();
     if (source.value===target.value) target.value="";
-    hideNativeTracks(selected(source),selected(target));
-    status.textContent=youtube?"Turn on YouTube CC, then choose its language and prepare local translation.":"Existing subtitles only. No audio capture.";
-    tick();
+    for (const option of target.options) option.disabled=option.value===source.value;
+    from.parentNode.hidden=!!C.language(selected(source)?.language);
+    applyModes(); checkPack(); tick();
   }
   function tick() {
-    if (!active) return;
-    const current=C.cueText(selected(source));
+    if (!active || nativeOnly) return;
+    const ad=player?.problem()==="ad";
+    const current=ad?"":C.cueText(selected(source));
     show(original,youtube?"":current);
-    if (!isLocal) { show(second,C.cueText(selected(target))); return; }
-    if (latestOriginal !== current) {
-      latestOriginal=current; latestTranslation=""; revision++;
-    }
+    if (!isLocal) {show(second,ad?"":C.cueText(selected(target)));return;}
+    if (latestOriginal!==current) {latestOriginal=current; latestTranslation=""; revision++;}
     show(second,latestTranslation);
-    if (!current || latestTranslation || translationBusy || attemptedRevision === revision) return;
-    const expected=revision, generation=localGeneration;
+    if (!current||latestTranslation||translationBusy||attemptedRevision===revision) return;
+    const expected=revision,session=generation;
     translationBusy=true; attemptedRevision=expected;
     translator.translate(current).then(result=>{
-      if (active && revision===expected && generation===localGeneration) {
+      if (active&&revision===expected&&session===generation) {
         latestTranslation=result; show(second,result);
       }
     }).catch(()=>{
-      if (active && generation===localGeneration) {
-        resetTranslation(); status.textContent="Translation unavailable; original subtitles remain.";
+      if (active&&session===generation&&revision===expected) {
+        resetTranslation(); failure({code:"start"}); tick();
       }
-    }).finally(()=>{ if (generation===localGeneration) translationBusy=false; });
+    }).finally(()=>{
+      if (session===generation) {
+        translationBusy=false;
+        if (expected!==revision) tick();
+      }
+    });
   }
-  let lastPosition="", lastPoll=0;
+  let lastPosition="",lastPoll=0;
   function position() {
     if (!active) return;
     if (!video.isConnected) { stop(); return; }
+    frame=requestAnimationFrame(position);
     const now=performance.now();
-    if (now-lastPoll<120) { frame=requestAnimationFrame(position); return; }
+    if (nativeOnly||now-lastPoll<120) return;
     lastPoll=now;
     const bounds=video.getBoundingClientRect();
     const nativeTop=youtube?.captionTop();
-    const top=Number.isFinite(nativeTop)?Math.max(bounds.top+48,nativeTop-8):Math.max(bounds.top+48,bounds.bottom-Math.max(46,bounds.height*.12));
+    const bottom=Number.isFinite(nativeTop)?nativeTop-8:bounds.bottom-Math.max(54,bounds.height*.12);
+    const top=Math.max(bounds.top+48,bottom);
     const nextPosition=[bounds.left,bounds.width,top].join(",");
     if (nextPosition!==lastPosition) {
       lastPosition=nextPosition;
-      caption.style.left=bounds.left+"px"; caption.style.width=bounds.width+"px";
-      caption.style.top=top+"px";
+      caption.style.left=bounds.left+"px";caption.style.width=bounds.width+"px";caption.style.top=top+"px";
     }
-    const hidden=!bounds.width || !bounds.height || bounds.bottom<=0 || bounds.top>=innerHeight;
-    caption.hidden=hidden;
+    caption.hidden=!bounds.width||!bounds.height||bounds.bottom<=0||bounds.top>=innerHeight;
+    if (player) {
+      const issue=player.problem();
+      show(notice,youtube||issue==="ad"?problems[issue]||"":"");
+    }
     tick();
-    frame=requestAnimationFrame(position);
   }
   function mount() {
     const full=document.fullscreenElement;
-    (full && full.contains(video) && full !== video ? full : document.documentElement).append(host);
+    const pip=document.pictureInPictureElement===video;
+    const container=full&&full!==video&&full.contains(video)?full:document.documentElement;
+    if (host.parentNode!==container) container.append(host);
+    // A fullscreen <video> can cover even an open top-layer popover in Ego.
+    // Delegate selected native tracks to the player until normal view returns.
+    nativeOnly=pip||full===video;
+    revision++; attemptedRevision=-1; lastPoll=0;
+    caption.hidden=nativeOnly;
+    show(notice,pip?t("In PiP, the browser may hide captions. Return here for both lines.","画中画可能不显示字幕。回到本页可继续看双语字幕。"):"");
+    applyModes(); tick();
   }
   function stop() {
     if (!active) return;
     active=false; revision++; resetTranslation(); cancelAnimationFrame(frame);
-    cleanup.splice(0).forEach(fn=>fn()); restore.splice(0).reverse().forEach(fn=>fn());
-    host.remove(); if (globalThis.KoeNativeSession?.stop===stop) delete globalThis.KoeNativeSession;
+    cleanup.splice(0).forEach(fn=>fn()); restoreTracks();
+    host.remove();
+    if (globalThis.KoeNativeSession?.stop===stop) delete globalThis.KoeNativeSession;
   }
-  listen(source,"change",applyTracks);listen(target,"change",applyTracks);
-  listen(local,"change",()=>{ resetTranslation(); tick(); });
-  listen(from,"change",()=>{resetTranslation();tick();});
-  listen(q(".close"),"click",stop);
-  listen(q("#minimize"),"click",()=>{panel.hidden=true;reopen.hidden=false;});
+  listen(source,"change",()=>{from.value="";applyTracks();});
+  listen(target,"change",()=>{local.value="";applyTracks();});
+  for (const el of [local,from]) listen(el,"change",()=>{resetTranslation();checkPack();tick();});
+  listen(close,"click",stop);
+  listen(minimize,"click",()=>{panel.hidden=true;reopen.hidden=false;});
   listen(reopen,"click",()=>{panel.hidden=false;reopen.hidden=true;});
   listen(document,"fullscreenchange",mount);
+  listen(video,"enterpictureinpicture",mount);
+  listen(video,"leavepictureinpicture",mount);
   listen(video,"seeked",tick);
   listen(video,"emptied",stop);
   for (const track of tracks) listen(track,"cuechange",tick);
-  listen(video.textTracks,"removetrack",stop);
-  listen(video.textTracks,"addtrack",()=>{ status.textContent="Subtitle tracks changed. Reopen Koe to refresh the list."; });
+  listen(video.textTracks,"removetrack",event=>{if (tracks.includes(event.track)) stop();});
+  listen(video.textTracks,"addtrack",event=>{
+    if (C.isCaption(event.track)) status.textContent=t("Captions changed. Reopen Koe to refresh the list.","字幕轨有变化，重新打开 Koe 可刷新列表。");
+  });
   listen(translate,"click",async()=>{
-    if (isPreparing || isLocal) {
-      resetTranslation(); tick(); status.textContent="Local translation stopped. Original subtitles remain."; return;
+    if (isPreparing||isLocal) {
+      const cancelled=isPreparing;
+      resetTranslation(); tick();
+      status.textContent=cancelled?t("Setup stopped. The browser may keep downloading the pack.","已取消准备。浏览器可能继续下载语言包。"):t("Local translation stopped. Original subtitles remain.","已停止翻译，保留原字幕。");
+      translate.textContent=cancelled?t("Try again","重试"):startLabel;
+      return;
     }
-    if (!local.value) { status.textContent="Choose the local target language first."; return; }
-    resetTranslation(); const generation=localGeneration;
-    const lang=youtube?from.value:selected(source)?.language;
-    if (!lang) { status.textContent="The original subtitle has no language tag."; return; }
-    isPreparing=true; translate.textContent="Cancel preparation"; status.textContent="Preparing the browser's local language model…";
+    if (!local.value||checking) return;
+    if (!packState) {checkPack();return;}
+    resetTranslation();
+    const session=generation;
+    isPreparing=true; translate.textContent=t("Cancel preparation","取消准备");
+    status.textContent=t("Preparing on this device…","正在本机准备…");
     try {
-      const ready=await translator.prepare(lang,local.value,p=>{
-        if (active&&generation===localGeneration) status.textContent="Downloading language model "+Math.round(p*100)+"%";
-      });
-      if (!active||generation!==localGeneration||!ready) return;
-      target.value=""; // Restore an old secondary track, if any.
-      restore.splice(0).reverse().forEach(fn=>fn()); hideNativeTracks(selected(source));
-      isLocal=true;isPreparing=false;latestOriginal="";latestTranslation="";revision++;
-      status.textContent="Local translation ready. No subtitle text leaves Koe.";
-      translate.textContent="Stop local translation"; tick();
-    } catch (error) {
-      if (active&&generation===localGeneration) status.textContent=error.message || "Unable to prepare local translation.";
-    } finally { if (active&&generation===localGeneration) { isPreparing=false; if(!isLocal) translate.textContent="Prepare local translation"; } }
+      const ready=await translator.prepare(sourceLanguage(),local.value,progress=>{
+        if (!active||session!==generation||!Number.isFinite(progress)) return;
+        status.textContent=progress>=1?t("Preparing translation…","正在启动翻译…"):t("Downloading language pack ","正在下载语言包 ")+Math.round(progress*100)+"%";
+      },packState!=="available");
+      if (!active||session!==generation||!ready) return;
+      target.value=""; applyModes();
+      packState="available"; isLocal=true; isPreparing=false; revision++;
+      status.textContent=t("Local translation ready. Captions stay on this device.","本地翻译已开启，字幕只在本机处理。");
+      translate.textContent=t("Stop local translation","停止翻译"); tick();
+    } catch(error) {
+      if (!active||session!==generation) return;
+      isPreparing=false;
+      if (error.code==="confirm") {checkPack();return;}
+      if (error.code==="check") packState=null;
+      failure(error);
+    }
   });
   globalThis.KoeNativeSession={stop};
   mount();applyTracks();position();

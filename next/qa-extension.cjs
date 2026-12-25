@@ -13,10 +13,10 @@ async function run(){
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port+'/fixture/index.html';
  let ctx,recording;
  try{
- ctx=await chromium.launchPersistentContext(path.join(scratch,'exact'),{headless:true,executablePath,args:['--disable-extensions-except='+source,'--load-extension='+source]});
+ ctx=await chromium.launchPersistentContext(path.join(scratch,'exact'),{headless:true,locale:"en-US",executablePath,args:['--disable-extensions-except='+source,'--load-extension='+source]});
  const p=await ctx.newPage();await p.goto('chrome-extension://'+idFor(source)+'/popup.html');assert.match(await p.title(),/Koe/);console.log('PASS production MV3 loads with only activeTab+scripting; popup title verified');
  await ctx.close();ctx=null;
- ctx=await chromium.launchPersistentContext(path.join(scratch,'localhost'),{headless:true,executablePath,...(process.env.KOE_RECORD_VIDEO?{recordVideo:{dir:path.join(root,'qa-video'),size:{width:1280,height:720}}}:{}),args:['--disable-extensions-except='+test,'--load-extension='+test]});
+ ctx=await chromium.launchPersistentContext(path.join(scratch,'localhost'),{headless:true,locale:"en-US",executablePath,...(process.env.KOE_RECORD_VIDEO?{recordVideo:{dir:path.join(root,'qa-video'),size:{width:1280,height:720}}}:{}),args:['--disable-extensions-except='+test,'--load-extension='+test]});
  const page=await ctx.newPage();recording=page.video();page.setDefaultTimeout(5000);await page.goto(url);await page.waitForFunction(()=>document.querySelector('video').readyState>=2);
  let worker=ctx.serviceWorkers()[0];if(!worker)worker=await ctx.waitForEvent('serviceworker',{timeout:10000});
  const result=await worker.evaluate(async url=>{const [tab]=await chrome.tabs.query({url});if(!tab)throw Error('No fixture tab');await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js']});return (await chrome.scripting.executeScript({target:{tabId:tab.id},files:['content.js']}))[0].result;},url);
@@ -36,6 +36,34 @@ async function run(){
  assert.match(await call('.secondary','function(){return this.textContent}'),/学习/);
  assert.deepEqual(await page.evaluate(()=>[...document.querySelector('video').textTracks].map(t=>t.mode)),['hidden','hidden']);
  await page.screenshot({path:'extension-fixture.png'});
+ // Check both forms of fullscreen against the real browser top layer.
+ for(const selector of ['main','video']){
+   await page.evaluate(async selector=>{await document.querySelector(selector).requestFullscreen();},selector);
+   try {
+     await page.waitForFunction(selector=>{
+       const full=document.fullscreenElement;
+       if(!full?.matches(selector))return false;
+       if(selector==='video')return [...full.textTracks].every(t=>t.mode==='showing'&&t.activeCues?.length===1);
+       const host=full.lastElementChild;
+       return host?.localName==='div'&&host.getBoundingClientRect().width>0;
+     },selector);
+     if(selector==='video'){
+       const cues=await page.evaluate(()=>[...document.fullscreenElement.textTracks].map(t=>t.activeCues[0].text));
+       assert.match(cues[0],/learning/);
+       assert.match(cues[1],/学习/);
+       assert.equal(await call('.caption','function(){return this.hidden}'),true);
+     }else{
+       assert.equal(await call('.panel','function(){const r=this.getBoundingClientRect();return this.getRootNode().host===document.elementFromPoint(r.left+20,r.top+20)}'),true);
+       assert.match(await call('.original','function(){return this.innerText}'),/learning/);
+       assert.match(await call('.secondary','function(){return this.innerText}'),/学习/);
+     }
+   } finally {
+     await page.evaluate(()=>document.exitFullscreen());
+     await page.waitForFunction(()=>!document.fullscreenElement&&document.documentElement.lastElementChild.localName==='div'&&[...document.querySelector('video').textTracks].every(t=>t.mode==='hidden'));
+   }
+   assert.deepEqual(await page.evaluate(()=>[...document.querySelector('video').textTracks].map(t=>t.mode)),['hidden','hidden']);
+   console.log('PASS fullscreen enter and return:',selector);
+ }
  // A source-track switch must not reveal the previous native default CC.
  await call('#source','function(v){this.value=v;this.dispatchEvent(new Event("change",{bubbles:true}));}', ['1']);
  assert.deepEqual(await page.evaluate(()=>[...document.querySelector('video').textTracks].map(t=>t.mode)),['hidden','hidden']);
@@ -52,8 +80,16 @@ async function run(){
    await page.evaluate(()=>document.querySelector('video').pause());
    await new Promise(r=>setTimeout(r,500));
  }
- if(process.env.KOE_TEST_CANCEL && translation.api==='function' && translation.zh!=='unavailable'){
+ async function chooseLocalChinese(){
    await call('#local','function(v){this.value=v;this.dispatchEvent(new Event("change",{bubbles:true}));}', ['zh']);
+   const deadline=Date.now()+10000;
+   while(await call('#translate','function(){return this.hidden||this.disabled}')){
+     if(Date.now()>deadline)throw Error(await call('.status','function(){return this.textContent}'));
+     await new Promise(r=>setTimeout(r,50));
+   }
+ }
+ if(process.env.KOE_TEST_CANCEL && translation.api==='function' && translation.zh!=='unavailable'){
+   await chooseLocalChinese();
    async function clickTranslate(){const rect=await call('#translate','function(){const r=this.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}}');await page.mouse.click(rect.x,rect.y);}
    await clickTranslate();await new Promise(r=>setTimeout(r,900));
    const label=await call('#translate','function(){return this.textContent}');
@@ -65,7 +101,7 @@ async function run(){
  }
  if(process.env.KOE_TEST_MODEL && translation.api==='function' && translation.zh!=='unavailable'){
    // Genuine mouse activation on the extension UI, never on a user's normal profile.
-   await call('#local','function(v){this.value=v;this.dispatchEvent(new Event("change",{bubbles:true}));}', ['zh']);
+   await chooseLocalChinese();
    const rect=await call('#translate','function(){const r=this.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}}');
    await page.mouse.click(rect.x,rect.y);
    const deadline=Date.now()+90000;let prior='';

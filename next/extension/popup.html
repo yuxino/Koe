@@ -1,1 +1,19 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="popup.css"><title>Koe</title></head><body><main><div class="badge" aria-hidden="true"><svg width="27" height="27" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M5 9.5A4.5 4.5 0 0 1 9.5 5h13A4.5 4.5 0 0 1 27 9.5v10a4.5 4.5 0 0 1-4.5 4.5H15l-6 4v-4H9.5A4.5 4.5 0 0 1 5 19.5z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10 12h12m-12 5h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></div><span class="eyebrow">EXISTING CAPTIONS · PROTOTYPE</span><h1>Keep the original.<br>Read it your way.</h1><p>Choose two subtitle tracks, or translate on your device when the browser supports it.</p><button id="start">Open subtitles on this tab</button><button id="stop">Stop Koe</button><div id="status" role="status">Works with accessible native video subtitle tracks. No audio capture.</div></main><script src="popup.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="popup.css">
+  <title>Koe</title>
+</head>
+<body>
+  <main>
+    <h1><img src="icons/icon-48.png" alt="" width="36" height="36">Koe <span>Beta</span></h1>
+    <p data-zh="先在播放器里开启字幕，再选第二条字幕或使用本地翻译。">Turn on captions in the player. Choose a second subtitle track or translate on this device.</p>
+    <button id="start" data-zh="在当前页打开字幕">Open subtitles on this tab</button>
+    <button id="stop" data-zh="停止 Koe">Stop Koe</button>
+    <div id="status" role="status" data-zh="首次翻译可能需要联网下载语言包。Koe 不录音。">Your browser may need a language pack for translation. Koe doesn’t record audio.</div>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

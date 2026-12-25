@@ -21,3 +21,14 @@
 
 ## 动态素材验证边界
 Sublens 官网页面过渡为直接观察；其播放器功能演示、DuetSub 的 27 秒录像、BilingualTube、Language Reactor 及 NekoCap 的播放过程未取得明确无音频且权利适当的可播放演示，所以未查看实际多帧。上述视觉结论仅来自真实网页和可见产品截图；此限制不是测试通过。
+
+## 2026-12-25 · Beta 取舍
+
+这次复核的是公开文档、维护者答复和用户反馈。没有安装竞品，不能据此比较速度或准确度。
+
+- [沉浸式翻译的 YouTube 429 帮助](https://immersivetranslate.com/docs/youtube-subtitle-429/)区分了原字幕请求失败和播放器本身就无法显示字幕。[Dualsub 的维护者记录](https://github.com/muzuiget/dualsub-support/issues/648)也提到下载字幕可能返回错误内容。Koe 只看用户已经能看到的 CC，未开启、没有字幕和广告时分别提示。代价是无法提前翻译下一句。
+- [用户反馈的扩展冲突](https://github.com/immersive-translate/immersive-translate/issues/2020)提示，即便关闭自动翻译，常驻的字幕处理仍可能影响其他工具。保留当前标签页手动启动，停止时恢复原生模式，不接管播放器的 CC 开关。
+- [DualSub 的外观设置](https://github.com/QuellaMC/DualSub/blob/main/docs/en/configuration.md)提供了原站样式和自定义显示方式。Koe 先保留选原文、选第二轨和收起面板，直接视频全屏时把原生字幕交还播放器。实测中，弹层即使显示为已打开，仍可能被全屏视频挡住。
+- [Chrome 本地翻译文档](https://developer.chrome.com/docs/ai/translator-api)说明了语言包检查和下载进度。[画中画文档](https://developer.chrome.com/docs/web-platform/document-picture-in-picture)区分了普通视频小窗和可放任意页面内容的文档小窗。首次使用前展示是否需要下载。普通画中画不搬动原站视频节点，小窗本身能否显示字幕按实际验证说明。
+
+本次 [Ego 验收记录](../BETA-QA.md) 覆盖一节 YouTube 公开课的两个暂停位置，不能推及整个网站。

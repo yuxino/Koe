@@ -24,12 +24,21 @@
     const player=doc.querySelector("#movie_player");
     const video=player?.querySelector("video");
     if (!video) return null;
+    function problem() {
+      if (player.classList?.contains("ad-showing") || player.classList?.contains("ad-interrupting")) return "ad";
+      const cc=player.querySelector(".ytp-subtitles-button");
+      if (!cc && ![...player.querySelectorAll(".ytp-caption-segment")].some(visible)) return "missing";
+      if (cc?.disabled || cc?.getAttribute?.("aria-disabled")==="true") return "missing";
+      if (cc?.getAttribute?.("aria-pressed")==="false") return "off";
+      return null;
+    }
     function visible(node) {
       const r=node.getBoundingClientRect();
       return r.width>0 && r.height>0 &&
+        node.checkVisibility?.({opacityProperty:true,visibilityProperty:true})!==false &&
         node.ownerDocument.defaultView.getComputedStyle(node).visibility!=="hidden";
     }
-    const segments=()=>[...player.querySelectorAll(".ytp-caption-segment")].filter(visible);
+    const segments=()=>problem()?[]:[...player.querySelectorAll(".ytp-caption-segment")].filter(visible);
     const text=()=>segments().map(node=>node.textContent.trim()).filter(Boolean).join(" ");
     const track={
       kind:"captions",label:"YouTube visible CC",language:"",mode:"showing",
@@ -39,57 +48,80 @@
       },
       addEventListener(){},removeEventListener(){}
     };
-    return {video,track,captionTop:()=> {
+    return {video,track,problem,captionTop:()=> {
       const nodes=segments();
       return nodes.length?Math.min(...nodes.map(node=>node.getBoundingClientRect().top)):null;
     }};
   }
   function cueText(track) {
-    if (!track?.activeCues) return "";
-    return [...track.activeCues].map(cue => {
+    const cues=track?.activeCues;
+    if (!cues) return "";
+    return [...cues].map(cue => {
       try {
         // Text nodes only. WebVTT markup is not inserted into the page.
         return cue.getCueAsHTML().textContent || "";
       } catch { return String(cue.text || ""); }
     }).filter(Boolean).join("\n").trim();
   }
-  function setHidden(track) {
+  function setMode(track, mode) {
     if (!track) return () => {};
     const original = track.mode;
-    track.mode = "hidden";
-    return () => { if (track.mode === "hidden") track.mode = original; };
+    track.mode = mode;
+    return () => { if (track.mode === mode) track.mode = original; };
   }
+  const setHidden=track=>setMode(track,"hidden");
   function createLocalTranslator(api, maxEntries=128) {
     let engine = null, preparing=null, epoch=0, cache=new Map(), pending=new Map();
     function dispose() {
       epoch++; preparing?.abort(); preparing=null; engine?.destroy?.(); engine=null; cache.clear(); pending.clear();
     }
+    const failure=(code,message)=>Object.assign(new Error(message),{code});
+    function pairFor(from,to) {
+      const sourceLanguage=language(from), targetLanguage=language(to);
+      if (!sourceLanguage || !targetLanguage) throw failure("invalid","Choose two valid languages");
+      if (sourceLanguage === targetLanguage) throw failure("same","Choose different languages");
+      if (!api?.availability || !api?.create) throw failure("unsupported","Local translation is not supported in this browser");
+      return {sourceLanguage,targetLanguage};
+    }
+    function checked(state) {
+      if (!["available","downloadable","downloading"].includes(state)) {
+        throw failure("unavailable","This language pair or local model is unavailable");
+      }
+      return state;
+    }
     return {
       dispose,
-      async prepare(from, to, onProgress=()=>{}) {
+      async check(from,to) {
+        const pair=pairFor(from,to);
+        let state;
+        try { state=await api.availability(pair); }
+        catch { throw failure("check","Could not check language packs"); }
+        return checked(state);
+      },
+      async prepare(from, to, onProgress=()=>{}, allowDownload=true) {
         dispose();
         const current=epoch;
-        const sourceLanguage=language(from), targetLanguage=language(to);
-        if (!sourceLanguage || !targetLanguage) throw new Error("Choose two valid languages");
-        if (sourceLanguage === targetLanguage) throw new Error("Choose different languages");
-        if (!api?.availability || !api?.create) throw new Error("Local translation is not supported in this browser");
-        const pair={sourceLanguage, targetLanguage};
-        const state=await api.availability(pair);
+        const pair=pairFor(from,to);
+        let state;
+        try { state=await api.availability(pair); }
+        catch { if (current!==epoch) return false; throw failure("check","Could not check language packs"); }
         if (current !== epoch) return false;
-        if (state === "unavailable") throw new Error("This language pair or local model is unavailable");
+        checked(state);
+        if (state!=="available" && !allowDownload) throw failure("confirm","Confirm the language pack download");
         const controller=new AbortController();
         preparing=controller;
         try {
           const next=await api.create({...pair, signal:controller.signal, monitor(monitor) {
             monitor.addEventListener("downloadprogress", e => {
-              if (current===epoch && !controller.signal.aborted) onProgress(e.loaded);
+              if (current===epoch && preparing===controller && !controller.signal.aborted) onProgress(e.loaded);
             });
           }});
           if (current !== epoch) { next.destroy?.(); return false; }
           engine=next; return true;
         } catch (error) {
           if (current!==epoch || controller.signal.aborted) return false;
-          throw error;
+          if (error.name==="NotAllowedError") throw failure("activation","Click to start translation again");
+          throw failure(state==="available"?"start":"download","Could not prepare local translation");
         } finally {
           if (preparing===controller) preparing=null;
         }
@@ -118,7 +150,7 @@
     };
   }
   // Versioned global shared only within the extension's isolated world.
-  const api={language,isCaption,trackLabel,chooseVideo,youtubeAdapter,cueText,setHidden,createLocalTranslator};
+  const api={language,isCaption,trackLabel,chooseVideo,youtubeAdapter,cueText,setHidden,setMode,createLocalTranslator};
   globalThis.KoeNativeCore=Object.freeze(api);
   if (typeof module !== "undefined") module.exports=api;
 })();

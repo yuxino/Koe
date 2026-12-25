@@ -1,43 +1,28 @@
-# Koe — native-caption restart preview
+# Koe Beta 0.1.1
 
-Keep the original subtitle. Watch in two languages.
+Read the original captions with a second track or an on-device translation. The [draft](https://github.com/yuxino/Koe/pull/2) lives under `next/` and runs independently of Koe 1.9.6 and Helper.
 
-This is the free browser-only restart in [draft PR #2](https://github.com/yuxino/Koe/pull/2), not the old public Koe release. It does not replace the 1.x extension or Helper and has no public store listing.
+## Try it without installing anything
 
-## What is verified
+Run `node scripts/build-demo.cjs` and open `dist/Koe-Beta-Try.html`. The file contains the same caption scripts as the extension, an original six-second silent video and two WebVTT tracks. Click **Open subtitles**, choose **简体中文** as the second track and seek to 2.6 seconds. Both tracks work offline. This file does not test the browser toolbar or access to other sites.
 
-- Standard HTML5 accessible text tracks: one or two native tracks, synced with playback and seeking; stopping restores native modes.
-- Local browser translation: explicit preparation, progress/cancel, and real English→Chinese output in **Ego** on macOS. No paid API, account, microphone, or cloud translation fallback.
-- Real external player: Wikimedia Commons' audio-removed public-domain [The Great Train Robbery (1903)](https://commons.wikimedia.org/wiki/File:The_Great_Train_Robbery_(1903)_-_yt.webm). Koe detected its English text track, rendered original plus locally translated Chinese, and stopped normally.
-- Actual Ego toolbar authorization and unpacked installation were tested with only activeTab+scripting. The temporary extension was removed afterwards.
+## Try the extension
 
-Model quality is not perfect; for example, the browser translated the ambiguous word “caption” as “标题” in a synthetic test. Multiple language pairs, YouTube's experimental visible CC adapter, fullscreen/PiP, iframe players and non-native site-specific caption systems need separate verification. Netflix and Bilibili are **not implemented**. Videos without accessible text captions are not supported; use [Mimi](https://github.com/yuxino/Mimi) for audio recognition.
+1. Run `npm run package:preview`. Extract `dist/Koe-Beta-0.1.1.zip` into a new folder. In a Chromium browser that permits unpacked extensions, load the folder containing `manifest.json`. Keep any existing Koe installation and its files separate.
+2. Run `npm run fixture`, open the printed loopback URL and click **Koe Beta** in the browser toolbar. Choose **Open subtitles on this tab**. The extension requests only `activeTab` and `scripting`.
+3. Select the original and optional second subtitle track. **Hide** collapses the controls. **Stop Koe** restores the native track modes. To uninstall, remove only **Koe Beta** from the Extensions page.
+4. To try translation, choose a different target language. The browser checks for a language pack first. A missing pack requires **Download and translate**. Cancelling stops Koe's request. The browser controls any continuing download and its cache. If the browser or language pair is unsupported, use the original tracks.
 
-## Try the preview locally
+No paid API, sign-in, microphone, audio recording or remote translation service. Model quality varies. The browser once translated “caption” as “标题” in our test. The panel and popup use Simplified Chinese for Chinese browser locales and English otherwise.
 
-This is a development preview; install it only if you understand unpacked extension testing.
+## Where it works
 
-1. Open a Chromium browser's Extensions page, enable Developer mode if already permitted and load the `extension/` folder as an unpacked extension. It intentionally does not replace the legacy Koe identity.
-2. From this `next/` directory run `npm run fixture`; visit the printed loopback URL. The short original clip is silent and has two genuine VTT tracks.
-3. Click the Koe extension menu, then **Open subtitles on this tab**. Select an original and second track. Play, pause, seek, hide/reopen the settings and stop to restore native subtitles.
-4. Select a local target language and click **Prepare local translation**. The browser may need a free language model. When it is unavailable, wait/cancel or continue with the original; no cloud fallback is used.
+- Native HTML video captions, including a prior [Wikimedia Commons test](EGO-QA.md). On YouTube, turn on CC and choose its language in Koe. Only already-visible captions in the main player were tested, on one public lecture. This remains experimental.
+- Player-container fullscreen keeps the overlay. Video-only fullscreen hands the selected native tracks back to the browser. Standard picture-in-picture hands back the original track. The browser decides what it displays. Return to normal view to resume local translation.
+- No speech recognition, private subtitle APIs, cross-origin player injection or DRM workarounds. No Bilibili or Netflix adapter. Use [Mimi](https://github.com/yuxino/Mimi) for speech recognition.
 
-## Development QA
+## Verification
 
-```sh
-npm ci
-npx playwright install --with-deps chromium
-npm run qa
-```
+From `next/`, run `npm run check` and `npm test`. The existing browser CI runs `npm ci`, `npx playwright install --with-deps chromium` and `npm run qa`. It uses an isolated localhost-only test permission for injection. The distributable ZIP excludes that permission and any test worker. See [beta evidence](BETA-QA.md), [earlier browser QA](QA.md), [research](site/RESEARCH.md) and [中文说明](README_ZH.md).
 
-This runs syntax checks, ten unit tests, a real browser website suite across 320/390/1440 px, and independent isolated extension fixture coverage. The automated QA-only localhost permission is **not** part of the distributable manifest. An optional model experiment requires an explicit local opt-in; CI never downloads a translation model. See [QA.md](QA.md) and [EGO-QA.md](EGO-QA.md) for exact evidence and boundaries, and [competitive research](site/RESEARCH.md).
-
-## Preview release boundaries
-
-Keep the existing 1.x release, history, Helper, settings and installer until migration is deliberately planned; never remove existing model files or API credentials automatically. A separate native-only preview ZIP can be packaged with `npm run package:preview` for review, but no old release, updater or official website is changed.
-
-The browser model and video caption availability depend on the device, browser and site. YouTube reads only user-visible CC when no accessible native text track is exposed; it is still experimental and not advertised as verified. No protected media download, hidden DRM tracks, internal caption API or audio capture.
-
-## Brand
-
-Original interpreter artwork and the Koe two-line mark appear in `site/assets/`. No copied character art, third-party audio, or emoji interface icons. The visual website preview is bilingual; the extension UI is still English-only pending localization.
+This candidate has no store listing, automatic upgrade or migration. The legacy release, updater and public site remain unchanged.

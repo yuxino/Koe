@@ -27,4 +27,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run qa
       - run: npm run package:preview
-      - run: unzip -tq dist/Koe-native-preview-0.1.0.zip
+      - name: Verify beta archive and checksum
+        run: |
+          archive="Koe-Beta-$(node -p "require('./extension/manifest.json').version").zip"
+          cd dist
+          unzip -tq "$archive"
+          sha256sum --check "$archive.sha256"

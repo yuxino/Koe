@@ -1,0 +1,31 @@
+# Koe Beta 0.1.1 · 2026-12-25
+
+Tested in Ego Lite on macOS. The original project clip has no audio. All online observations below were made with the player paused. Browser settings and other extensions were left in place.
+
+## Installed candidate
+
+- Loaded the unpacked contents of the separate ZIP with developer mode already enabled. The toolbar requested access for the current site. Clicking **Open subtitles on this tab** opened the panel on a loopback page. The distributed manifest has only `activeTab` and `scripting`. No test worker, persistent site grant or legacy key.
+- Selected the English and Simplified Chinese tracks, then played and paused. Both lines appeared. Selecting Japanese and confirming the browser's language pack yielded two different translations on this original clip. At the middle cue, “I am learning a new language.” became “私は新しい言語を学んでいます。” Stopping translation and Koe left the original visible.
+- Removed Koe Beta from Ego. The extension manager returned no matches for Koe after removal. Browser-managed language resources were retained.
+
+## Fullscreen and picture-in-picture
+
+The background task tab denied fullscreen. Retested in a foreground Ego window with the installed candidate. The loopback harness recorded player size, track modes, active cue counts and the element at the panel position at 2.6 seconds. A first attempt at video-only fullscreen used a popover. Even with the popover open, hit testing returned the video and both native tracks were hidden. The candidate now returns those tracks to the player.
+
+| Mode | Observed while active | On return |
+| --- | --- | --- |
+| Fullscreen player container | 1512 × 949. The host moved inside the container and the panel was the hit target. Both native tracks stayed hidden. | Host returned to the document. |
+| Fullscreen video element | Both native tracks were showing with one active cue each. The video owned the display. | Both tracks hidden again and the panel was the hit target. |
+| Standard video PiP | The browser entered PiP and the English track was showing. | The overlay resumed and displayed both English and Chinese. |
+
+These checks establish handoff and recovery. They do not verify native glyph placement in fullscreen or any text inside the separate PiP window. The local translation overlay is suspended during video-only fullscreen and standard PiP.
+
+## Script-level tests
+
+- Opened the self-contained HTML from disk and used its controls to read two real VTT tracks. No extension installation or server is needed for that example.
+- Ego initially reported English to Japanese as downloadable. Selecting Japanese showed an explicit download button. During setup the native second track remained available. After confirmation the browser reported available and produced Japanese text. This tested a fresh language pair on a device that already had English to Chinese. It does not measure a clean browser's first-ever download, size or bandwidth.
+- With the Translator API hidden only in an isolated test world, the panel explained the limitation and kept both native lines. This is an injected absence test, not a result from a second browser. A real invalid target returned unavailable. Unit tests also cover creation failure, cancellation, retry, stale callbacks and avoiding unintended downloads.
+- [MIT OpenCourseWare, Gilbert Strang, 18.06, lecture 1](https://www.youtube.com/watch?v=J7DzL2_Na80&t=70s) ([CC BY-NC-SA terms](https://ocw.mit.edu/pages/privacy-and-terms-of-use/)). On the public watch page there were no native text tracks and two visible CC segments. The original panel failed a Trusted Types check in the isolated test world. The new DOM-based panel opened, left the English CC in place and produced different local Chinese lines at 70 and 126 seconds. The translated line ended eight pixels above the visible CC in both observations. No footage, audio or transcripts are redistributed.
+- This was an isolated-world run of the extension scripts, separate from the real toolbar check on loopback. No ad was observed at either sample. Ads, CC off and missing CC have simulated regressions only. No broad compatibility, continuous playback, live streams, iframe, Netflix or Bilibili claim.
+
+The previous [Ego session](EGO-QA.md) covers Wikimedia Commons. [Earlier automated QA](QA.md) is historical. This candidate remains a draft. No production update, website deployment or store publication.
