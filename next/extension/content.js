@@ -166,11 +166,34 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
     if (active && (!video.isConnected || watchKey()!==initialWatch)) stop();
     return active;
   }
-  function suspended() { return video.seeking || player?.problem()==="ad"; }
+  function suspended() { return document.hidden || video.seeking || player?.problem()==="ad"; }
+  // YouTube may keep the previous CC nodes through seeked and the first
+  // visible frame. A different line can be used immediately. If a seek
+  // stayed within the same line, allow it again after a short visible wait.
+  let lastCC="",waitingForCC=false,unchangedSince=null;
+  function waitForNewCC() {
+    waitingForCC=!!lastCC;
+    unchangedSince=null;
+  }
+  function readOriginal() {
+    const current=C.cueText(selected(source));
+    if (!youtube) return current;
+    if (waitingForCC && !current) {
+      unchangedSince=null;
+      return "";
+    }
+    if (waitingForCC && current===lastCC) {
+      unchangedSince??=performance.now();
+      if (performance.now()-unchangedSince<500) return "";
+    }
+    waitingForCC=false;
+    lastCC=current;
+    return current;
+  }
   function tick() {
     if (!stillWatching() || nativeOnly) return;
     const pausedCaptions=suspended();
-    const current=pausedCaptions?"":C.cueText(selected(source));
+    const current=pausedCaptions?"":readOriginal();
     show(original,youtube?"":current);
     if (!isLocal) {show(second,pausedCaptions?"":C.cueText(selected(target)));return;}
     if (latestOriginal!==current) {latestOriginal=current; latestTranslation=""; revision++;}
@@ -201,13 +224,23 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
       }
     });
   }
-  let lastPosition="",lastPoll=0;
+  let lastPosition="",lastPoll=-Infinity;
   function position() {
     if (!stillWatching()) return;
     frame=requestAnimationFrame(position);
-    const now=performance.now();
-    if (nativeOnly||now-lastPoll<120) return;
-    lastPoll=now;
+    poll();
+  }
+  function poll() {
+    if (!document.hidden && !nativeOnly && performance.now()-lastPoll>=120) refresh();
+  }
+  function refresh() {
+    if (!stillWatching() || nativeOnly) return;
+    if (document.hidden) {
+      caption.hidden=true;
+      tick();
+      return;
+    }
+    lastPoll=performance.now();
     const bounds=video.getBoundingClientRect();
     const nativeTop=youtube?.captionTop();
     const bottom=Number.isFinite(nativeTop)?nativeTop-8:bounds.bottom-Math.max(54,bounds.height*.12);
@@ -232,10 +265,10 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
     // A fullscreen <video> can cover even an open top-layer popover in Ego.
     // Delegate selected native tracks to the player until normal view returns.
     nativeOnly=pip||full===video;
-    revision++; attemptedRevision=-1; lastPoll=0;
+    revision++; attemptedRevision=-1;
     caption.hidden=nativeOnly;
     show(notice,pip?t("In PiP, the browser may hide captions. Return here for both lines.","画中画可能不显示字幕。回到本页可继续看双语字幕。"):"");
-    applyModes(); tick();
+    applyModes(); refresh();
   }
   function stop() {
     if (!active) return;
@@ -251,10 +284,25 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
   listen(minimize,"click",()=>{panel.hidden=true;reopen.hidden=false;});
   listen(reopen,"click",()=>{panel.hidden=false;reopen.hidden=true;});
   listen(document,"fullscreenchange",mount);
+  // Animation frames can stall while the window is covered. Re-read the
+  // current line and its position before painting the returning tab.
+  let hiddenAt=null;
+  listen(document,"visibilitychange",()=>{
+    if (document.hidden) {
+      hiddenAt=video.currentTime;
+      unchangedSince=null;
+    } else {
+      if (hiddenAt!==null && hiddenAt!==video.currentTime) waitForNewCC();
+      hiddenAt=null;
+    }
+    refresh();
+  });
+  listen(window,"focus",refresh);
+  if (youtube) listen(video,"timeupdate",poll);
   listen(window,"pagehide",stop);
   listen(video,"enterpictureinpicture",mount);
   listen(video,"leavepictureinpicture",mount);
-  listen(video,"seeking",tick);
+  listen(video,"seeking",()=>{waitForNewCC();tick();});
   listen(video,"seeked",tick);
   listen(video,"emptied",stop);
   for (const track of tracks) listen(track,"cuechange",tick);

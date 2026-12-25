@@ -1,4 +1,17 @@
-# Koe Beta 0.1.2 · 2026-12-25
+# Koe Beta 0.1.3 · 2026-12-25
+
+## Returning to a tab in 0.1.3
+
+In Ego Lite on macOS, ran the unchanged `core.js` and `content.js` from the extracted 0.1.3 ZIP in an isolated world on the two public MIT watch pages linked below. Used the normal panel controls, visible English CC and the browser’s cached Chinese translator. Switched to a second tab and triggered a seek from the test harness when the video document was hidden. Recorded the overlay state on visibility changes, the first animation frame on return and line changes. This run exercises tab switching and the packaged scripts. The installed toolbar test below was on 0.1.2.
+
+| Public lecture | Hidden seek | First frame after returning | Next translated line |
+| --- | --- | --- | --- |
+| 1 | 106 → 126 seconds | No old line | New Chinese text |
+| 2 | 104 → 126 seconds | No old line | New Chinese text |
+
+In an intermediate build, lecture 2 briefly displayed the cached 104-second translation again at 126 seconds. YouTube can finish a seek before it replaces the old caption nodes. Koe now checks the current CC on return. If it matches the previous CC, Koe allows 500 ms of visible time for a change before accepting an unchanged line. Longer delays can still look like a genuine repeat. Hidden tabs do not need to keep translating.
+
+The session tests cover stalled animation frames, late replies, a temporarily empty CC node, repeated hiding, seeking within the same line and restoring focus during native-only fullscreen or PiP. These tests do not establish behavior on every site, a frozen browser process or a native PiP window’s text rendering.
 
 ## Installed 0.1.2 on YouTube
 

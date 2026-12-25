@@ -1,4 +1,6 @@
-# Koe Beta 0.1.2
+<img src="artwork/koe.png" width="120" height="120" alt="Koe">
+
+# Koe Beta 0.1.3
 
 Read the original captions with a second track or an on-device translation. The [draft](https://github.com/yuxino/Koe/pull/2) lives under `next/` and runs independently of Koe 1.9.6 and Helper.
 
@@ -8,7 +10,7 @@ Run `node scripts/build-demo.cjs` and open `dist/Koe-Beta-Try.html`. The file co
 
 ## Try the extension
 
-1. Run `npm run package:preview`. Extract `dist/Koe-Beta-0.1.2.zip` into a new folder. In a Chromium browser that permits unpacked extensions, load the folder containing `manifest.json`. Keep any existing Koe installation and its files separate.
+1. Run `npm run package:preview`. Extract `dist/Koe-Beta-0.1.3.zip` into a new folder. In a Chromium browser that permits unpacked extensions, load the folder containing `manifest.json`. Keep any existing Koe installation and its files separate.
 2. Run `npm run fixture`, open the printed loopback URL and click **Koe Beta** in the browser toolbar. Choose **Open subtitles on this tab**. The extension requests only `activeTab` and `scripting`.
 3. Select the original and optional second subtitle track. **Hide** collapses the controls. **Stop Koe** restores the native track modes. To uninstall, remove only **Koe Beta** from the Extensions page.
 4. To try translation, choose a different target language. The browser checks for a language pack first. A missing pack requires **Download and translate**. Cancelling stops Koe's request. The browser controls any continuing download and its cache. If the browser or language pair is unsupported, use the original tracks.
@@ -17,7 +19,8 @@ No paid API, sign-in, microphone, audio recording or remote translation service.
 
 ## Where it works
 
-- Native HTML video captions, including a prior [Wikimedia Commons test](EGO-QA.md). On YouTube, turn on CC and choose its language in Koe. Reopen Koe when you switch videos. Only visible CC in the main player was tested, on two public lectures in a foreground window. This remains experimental.
+- Native HTML video captions, including a prior [Wikimedia Commons test](EGO-QA.md). On YouTube, turn on CC and choose its language in Koe. Reopen Koe when you switch videos. Only visible CC in the main player was tested, on two public lectures. This remains experimental.
+- Koe clears the overlay when the tab is hidden. When you return, it reads the current line and checks the player position again. After a seek, if YouTube still shows the previous line, the translation may pause for about half a second.
 - Player-container fullscreen keeps the overlay. Video-only fullscreen hands the selected native tracks back to the browser. Standard picture-in-picture hands back the original track. The browser decides what it displays. Return to normal view to resume local translation.
 - No speech recognition, private subtitle APIs, cross-origin player injection or DRM workarounds. No Bilibili or Netflix adapter. Use [Mimi](https://github.com/yuxino/Mimi) for speech recognition.
 

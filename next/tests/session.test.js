@@ -9,6 +9,7 @@ const content = fs.readFileSync(require.resolve("../extension/content.js"), "utf
 // model are fakes. Model replies can arrive before the next caption poll.
 async function session() {
   const elements = {}, jobs = [], writes = [];
+  let caption;
   class Element extends EventTarget {
     value = "";
     style = {};
@@ -16,6 +17,7 @@ async function session() {
     setAttribute(key, value) {
       this[key] = value;
       if (key === "id") elements[value] = this;
+      if (key === "class" && value === "caption") caption = this;
       if (key === "class" && value.split(" ").includes("secondary")) {
         Object.defineProperty(this, "textContent", {
           get: () => writes.at(-1),
@@ -71,7 +73,12 @@ async function session() {
   await flush();
   assert.deepEqual(jobs.map(job => job.text), ["First"]);
   return {
-    video, cc, cue, page, win,
+    video, cc, cue, page, win, jobs, document, caption, writes,
+    advance() { now += 200; },
+    visibility(hidden) {
+      document.hidden = hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
     poll() { now += 200; frame?.(); },
     async replyLate() {
       jobs[0].resolve("旧句");
@@ -138,4 +145,167 @@ test("pagehide ends the old session before delayed events and replies arrive", a
   s.video.dispatchEvent(new Event("seeked"));
   await s.replyLate();
   assert.equal(s.page.KoeNativeSession, undefined);
+});
+
+test("a hidden tab clears its translated line and resumes the current CC without waiting for a frame", async () => {
+  const s = await session();
+  s.jobs[0].resolve("old");
+  await flush();
+  assert.equal(s.writes.at(-1), "old");
+  s.visibility(true);
+  assert.equal(s.caption.hidden, true);
+  assert.equal(s.writes.at(-1), "");
+  s.cue.textContent = "Hidden";
+  s.video.dispatchEvent(new Event("seeked"));
+  s.video.dispatchEvent(new Event("timeupdate"));
+  await flush();
+  assert.equal(s.jobs.length, 1);
+  s.cue.textContent = "Second";
+  s.visibility(false);
+  assert.equal(s.caption.hidden, false);
+  await flush();
+  assert.deepEqual(s.jobs.map(job => job.text), ["First", "Second"]);
+  await s.checkNextCue();
+});
+
+test("hiding the document rejects late replies even before the next animation frame", async () => {
+  const s = await session();
+  s.visibility(true);
+  await s.replyLate();
+  s.cue.textContent = "Second";
+  s.visibility(false);
+  await s.checkNextCue();
+});
+
+test("focus restores current CC and position even when visibility never changed", async () => {
+  const s = await session();
+  s.jobs[0].resolve("old");
+  await flush();
+  s.video.getBoundingClientRect = () => ({left: 45, width: 800, height: 450, top: 10, bottom: 460});
+  s.cue.textContent = "Second";
+  s.win.dispatchEvent(new Event("focus"));
+  assert.equal(s.caption.style.left, "45px");
+  assert.equal(s.writes.at(-1), "");
+  await flush();
+  assert.equal(s.jobs[1].text, "Second");
+  await s.checkNextCue();
+});
+
+test("visible YouTube playback polls on timeupdate if animation frames stall", async () => {
+  const s = await session();
+  s.jobs[0].resolve("old");
+  await flush();
+  s.cue.textContent = "Second";
+  s.advance();
+  s.video.dispatchEvent(new Event("timeupdate"));
+  await flush();
+  assert.deepEqual(s.jobs.map(job => job.text), ["First", "Second"]);
+  await s.checkNextCue();
+});
+
+test("regaining focus cannot reopen a closed session or inherit the old watch ID", async () => {
+  const s = await session();
+  s.visibility(true);
+  s.page.location.search = "?v=secondvideo";
+  s.visibility(false);
+  assert.equal(s.page.KoeNativeSession, undefined);
+  s.win.dispatchEvent(new Event("focus"));
+  s.video.dispatchEvent(new Event("timeupdate"));
+  await s.replyLate();
+  assert.equal(s.jobs.length, 1);
+});
+
+for (const mode of ["fullscreenElement", "pictureInPictureElement"]) {
+  test("focus and visibility respect native-only handoff in " + mode, async () => {
+    const s = await session();
+    const fullscreen = mode === "fullscreenElement";
+    function toggle(on) {
+      s.document[mode] = on ? s.video : null;
+      if (fullscreen) s.document.dispatchEvent(new Event("fullscreenchange"));
+      else s.video.dispatchEvent(new Event((on ? "enter" : "leave") + "pictureinpicture"));
+    }
+    toggle(true);
+    s.visibility(true);
+    s.cue.textContent = "Second";
+    await s.replyLate();
+    s.visibility(false);
+    s.win.dispatchEvent(new Event("focus"));
+    s.advance();
+    s.video.dispatchEvent(new Event("timeupdate"));
+    assert.equal(s.caption.hidden, true);
+    assert.equal(s.jobs.length, 1);
+    toggle(false);
+    assert.equal(s.caption.hidden, false);
+    await s.checkNextCue();
+  });
+}
+
+test("a seek completed while hidden cannot repaint a cached line before YouTube replaces the CC", async () => {
+  const s = await session();
+  s.jobs[0].resolve("old");
+  await flush();
+  s.visibility(true);
+  s.video.seeking = true;
+  s.video.currentTime = 126;
+  s.video.dispatchEvent(new Event("seeking"));
+  s.video.seeking = false;
+  s.video.dispatchEvent(new Event("seeked"));
+  // The old caption DOM still exists when the tab first becomes visible.
+  s.advance();
+  s.advance();
+  s.advance();
+  s.advance();
+  s.visibility(false);
+  s.win.dispatchEvent(new Event("focus"));
+  await flush();
+  assert.equal(s.writes.at(-1), "");
+  assert.equal(s.writes.filter(text => text === "old").length, 1);
+  await s.checkNextCue();
+});
+
+test("seeking within the same YouTube line recovers without another model call", async () => {
+  const s = await session();
+  s.jobs[0].resolve("same line");
+  await flush();
+  s.video.seeking = true;
+  s.video.currentTime = 1.2;
+  s.video.dispatchEvent(new Event("seeking"));
+  s.video.seeking = false;
+  s.video.dispatchEvent(new Event("seeked"));
+  await flush();
+  assert.equal(s.writes.at(-1), "");
+  for (let i=0; i<4; i++) s.poll();
+  await flush();
+  assert.equal(s.writes.at(-1), "same line");
+  assert.equal(s.jobs.length, 1);
+});
+
+test("a transient empty CC node cannot release the cached pre-seek line", async () => {
+  const s = await session();
+  s.jobs[0].resolve("old");
+  await flush();
+  s.visibility(true);
+  s.video.currentTime = 126;
+  s.cue.textContent = "";
+  s.visibility(false);
+  s.cue.textContent = "First";
+  s.poll();
+  await flush();
+  assert.equal(s.writes.at(-1), "");
+  await s.checkNextCue();
+});
+
+test("a second hidden interval cannot count towards the same-CC wait", async () => {
+  const s = await session();
+  s.jobs[0].resolve("old");
+  await flush();
+  s.visibility(true);
+  s.video.currentTime = 126;
+  s.visibility(false);
+  s.visibility(true);
+  for (let i=0; i<4; i++) s.advance();
+  s.visibility(false);
+  await flush();
+  assert.equal(s.writes.at(-1), "");
+  await s.checkNextCue();
 });
