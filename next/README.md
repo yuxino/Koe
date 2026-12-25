@@ -17,7 +17,7 @@ No paid API, sign-in, microphone, audio recording or remote translation service.
 
 ## Where it works
 
-- Native HTML video captions, including a prior [Wikimedia Commons test](EGO-QA.md). On YouTube, turn on CC and choose its language in Koe. Only already-visible captions in the main player were tested, on one public lecture. This remains experimental.
+- Native HTML video captions, including a prior [Wikimedia Commons test](EGO-QA.md). On YouTube, turn on CC and choose its language in Koe. Reopen Koe when you switch videos. Only visible CC in the main player was tested, on two public lectures in a foreground window. This remains experimental.
 - Player-container fullscreen keeps the overlay. Video-only fullscreen hands the selected native tracks back to the browser. Standard picture-in-picture hands back the original track. The browser decides what it displays. Return to normal view to resume local translation.
 - No speech recognition, private subtitle APIs, cross-origin player injection or DRM workarounds. No Bilibili or Netflix adapter. Use [Mimi](https://github.com/yuxino/Mimi) for speech recognition.
 

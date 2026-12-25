@@ -1,14 +1,26 @@
-# Koe Beta 0.1.1 · 2026-12-25
+# Koe Beta 0.1.2 · 2026-12-25
 
-Tested in Ego Lite on macOS. The original project clip has no audio. All online observations below were made with the player paused. Browser settings and other extensions were left in place.
+## Installed 0.1.2 on YouTube
 
-## Installed candidate
+In a foreground Ego Lite window on macOS, loaded the extracted `Koe-Beta-0.1.2.zip` with only `activeTab` and `scripting`. Used the toolbar on the public watch page, chose English CC and Simplified Chinese, and started translation with a cached language pack. The following observations use the actual extension, without a test worker or page script injection by the test harness.
+
+- [MIT 18.06, lecture 1](https://www.youtube.com/watch?v=J7DzL2_Na80). Chinese lines changed during playback at 221–227 seconds. Three quick forward steps on the player slider took playback to 242 seconds. The next sample had no translation, then a different line appeared at 243 seconds. With CC off, both the player text and translation cleared. Turning CC back on restored both.
+- Followed the suggested link to [lecture 2](https://www.youtube.com/watch?v=QVKj3LADCnA) in the same tab. The old panel and translation were gone and YouTube CC remained on. Reopening Koe from the toolbar produced Chinese text. One run had no translated line at the sampled positions after two seeks. The test window was subsequently found behind another window. With the lecture in front, repeated seeks cleared the old line, new translations appeared at 100 and 117 seconds and the text continued changing. Stopping Koe removed the panel and left CC on. Background playback is unverified.
+- Removed the temporary extension and verified that the extensions page had no match for Koe. The offline HTML also displayed both native tracks after seeking and restored their modes on stop.
+
+Sampling via macOS accessibility does not establish the precise timing of an outstanding translation request. The delayed-response tests below cover that race deterministically. These two lectures do not establish site-wide support. No video, audio or transcript is redistributed.
+
+## Earlier 0.1.1 device checks
+
+Tested in Ego Lite on macOS. The original project clip has no audio. Online observations in the 0.1.1 run were made with the player paused. Browser settings and other extensions were left in place.
+
+### Installed candidate
 
 - Loaded the unpacked contents of the separate ZIP with developer mode already enabled. The toolbar requested access for the current site. Clicking **Open subtitles on this tab** opened the panel on a loopback page. The distributed manifest has only `activeTab` and `scripting`. No test worker, persistent site grant or legacy key.
 - Selected the English and Simplified Chinese tracks, then played and paused. Both lines appeared. Selecting Japanese and confirming the browser's language pack yielded two different translations on this original clip. At the middle cue, “I am learning a new language.” became “私は新しい言語を学んでいます。” Stopping translation and Koe left the original visible.
 - Removed Koe Beta from Ego. The extension manager returned no matches for Koe after removal. Browser-managed language resources were retained.
 
-## Fullscreen and picture-in-picture
+### Fullscreen and picture-in-picture
 
 The background task tab denied fullscreen. Retested in a foreground Ego window with the installed candidate. The loopback harness recorded player size, track modes, active cue counts and the element at the panel position at 2.6 seconds. A first attempt at video-only fullscreen used a popover. Even with the popover open, hit testing returned the video and both native tracks were hidden. The candidate now returns those tracks to the player.
 
@@ -20,7 +32,7 @@ The background task tab denied fullscreen. Retested in a foreground Ego window w
 
 These checks establish handoff and recovery. They do not verify native glyph placement in fullscreen or any text inside the separate PiP window. The local translation overlay is suspended during video-only fullscreen and standard PiP.
 
-## Script-level tests
+### Script-level tests
 
 - Opened the self-contained HTML from disk and used its controls to read two real VTT tracks. No extension installation or server is needed for that example.
 - Ego initially reported English to Japanese as downloadable. Selecting Japanese showed an explicit download button. During setup the native second track remained available. After confirmation the browser reported available and produced Japanese text. This tested a fresh language pair on a device that already had English to Chinese. It does not measure a clean browser's first-ever download, size or bandwidth.
@@ -28,9 +40,9 @@ These checks establish handoff and recovery. They do not verify native glyph pla
 - [MIT OpenCourseWare, Gilbert Strang, 18.06, lecture 1](https://www.youtube.com/watch?v=J7DzL2_Na80&t=70s) ([CC BY-NC-SA terms](https://ocw.mit.edu/pages/privacy-and-terms-of-use/)). On the public watch page there were no native text tracks and two visible CC segments. The original panel failed a Trusted Types check in the isolated test world. The new DOM-based panel opened, left the English CC in place and produced different local Chinese lines at 70 and 126 seconds. The translated line ended eight pixels above the visible CC in both observations. No footage, audio or transcripts are redistributed.
 - This was an isolated-world run of the extension scripts, separate from the real toolbar check on loopback. No ad was observed at either sample. Ads, CC off and missing CC have simulated regressions only. No broad compatibility, continuous playback, live streams, iframe, Netflix or Bilibili claim.
 
-The previous [Ego session](EGO-QA.md) covers Wikimedia Commons. [Earlier automated QA](QA.md) is historical. This candidate remains a draft. No production update, website deployment or store publication.
+The previous [Ego session](EGO-QA.md) covers Wikimedia Commons. [Earlier automated QA](QA.md) is historical. No production update, website deployment or store publication.
 
-## 0.1.2 follow-up
+## 0.1.2 regression coverage
 
 The toolbar and favicon use a close crop of the Koe portrait. The popup, offline demo and preview site use the full icon with the lowercase wordmark. The package test checks the four PNG dimensions and compares the preview assets with the extension.
 
