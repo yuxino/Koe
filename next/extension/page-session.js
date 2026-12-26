@@ -11,6 +11,76 @@
 
     const inScope = el => el.isConnected && roots.some(root => root.contains(el));
     const rewrites = new WeakMap();
+    const nearby = new Set();
+    let bookmark;
+
+    // Keep one visible paragraph after scrolling settles. A full rerender
+    // disconnects the old nodes before the mutation observer can measure them.
+    function rememberPosition() {
+      bookmark = null;
+      if (!document.defaultView || document.hidden || !scrollY || selection || mode === "original") return;
+      for (const entry of nearby) {
+        if (!entry.count) continue;
+        const {top, width} = entry.el.getBoundingClientRect();
+        if (width && top >= -1 && top < (bookmark?.top ?? innerHeight)) {
+          bookmark = {el:entry.el, top, y:scrollY, url:document.URL};
+        }
+      }
+    }
+
+    // Match a removed node only within its own replacement, at the same
+    // structural position. A page-wide text search confuses repeated phrases.
+    function replacement(el, records) {
+      for (const {removedNodes,addedNodes} of records) {
+        if (!addedNodes.length) continue;
+        for (let i = 0; i < removedNodes.length; i++) {
+          const old = removedNodes[i];
+          if (!old.contains(el)) continue;
+          const path = [];
+          for (let node = el; node !== old; node = node.parentElement) path.push(node);
+          let prev = old, next = addedNodes[i];
+          while (next && prev.localName === next.localName && prev.id === next.id) {
+            if (prev === el) return next;
+            const child = path.pop();
+            next = next.children[Array.prototype.indexOf.call(prev.children,child)];
+            prev = child;
+          }
+          return;
+        }
+      }
+    }
+
+    // Check the site's scroll position before removing any copied lines.
+    // Otherwise an explicit jump to the end can look like a bottom clamp.
+    function detachedPosition() {
+      if (!bookmark || bookmark.el.isConnected) return;
+      const saved = bookmark;
+      bookmark = null;
+      if (document.hidden || document.URL !== saved.url || mode === "original") return;
+      if (scrollY !== saved.y) {
+        // Rebuilding from source can shorten the document below the old offset.
+        const root = document.scrollingElement;
+        if (!root || scrollY <= 0 || saved.y <= scrollY ||
+            Math.abs(root.scrollHeight - root.clientHeight - scrollY) > 1) return;
+      }
+      return saved;
+    }
+
+    function restoreRebuild(records, saved) {
+      if (!saved) return;
+      const {el,top} = saved;
+      const next = replacement(el,records);
+      if (!next?.isConnected || next.closest(D.excluded) ||
+          !el.textContent || next.textContent !== el.textContent) return;
+      for (let parent = next; parent && parent !== document.body; parent = parent.parentElement) {
+        const style = getComputedStyle(parent);
+        if (["fixed","sticky"].includes(style.position) ||
+            (parent.scrollHeight > parent.clientHeight && /auto|scroll/.test(style.overflowY))) return;
+      }
+      // Compensate synchronously, once. The site or reader owns subsequent scrolls.
+      const rect = next.getBoundingClientRect();
+      if (rect.width && rect.height && rect.top !== top) scrollBy({top:rect.top - top,behavior:"instant"});
+    }
 
     function update() {
       if (updateTimer || !active) return;
@@ -38,6 +108,7 @@
       if (!entry) return;
       clear(entry);
       observer.unobserve(el);
+      nearby.delete(entry);
       entries.delete(el);
     }
 
@@ -50,8 +121,8 @@
         const entry = entries.get(target);
         if (!entry) continue;
         entry.near = isIntersecting && r.width > 0 && r.height > 0;
-        if (entry.near) enqueue(entry);
-        else queue.delete(entry);
+        if (entry.near) { nearby.add(entry); enqueue(entry); }
+        else { nearby.delete(entry); queue.delete(entry); }
       }
       pump();
     }, {rootMargin:"360px 0px"});
@@ -107,6 +178,7 @@
     function changed(records) {
       if (!records.length || !active) return;
       // Read copied markers before forgetting the disconnected source nodes.
+      const saved = detachedPosition();
       D.recoverCopies(records);
       let reroot = false;
       const dirty = new Set(), changes = new Set();
@@ -157,6 +229,7 @@
         roots.forEach(scan);
       }
       dirty.forEach(invalidate);
+      restoreRebuild(records,saved);
       mutations.takeRecords();
       for (const el of changes) scan(el);
 
@@ -179,6 +252,7 @@
     async function pump() {
       if (busy || !reading()) return;
       busy = true;
+      const previousCount = done;
       update();
       try {
         while (reading() && queue.size) {
@@ -230,6 +304,7 @@
         }
       } finally {
         busy = false;
+        if (active && done !== previousCount) rememberPosition();
         update();
       }
     }
@@ -267,6 +342,7 @@
       preservePosition(() => {
         for (const entry of entries.values()) for (const unit of entry.units) D.show(unit, mode, to, correct);
       });
+      rememberPosition();
       mutations.takeRecords();
       update();
       pump();
@@ -276,6 +352,7 @@
       attributes:true, attributeOldValue:true, attributeFilter:["class","hidden","open","aria-hidden","translate","inert","contenteditable","lang"]});
     roots.forEach(scan);
     document.addEventListener("visibilitychange", pump);
+    document.addEventListener("scrollend", rememberPosition);
     update();
     return {
       setMode:next => repaint(next),
@@ -293,13 +370,18 @@
       },
       stop() {
         active = false;
-        D.recoverCopies(mutations.takeRecords());
+        const pending = mutations.takeRecords();
+        const saved = detachedPosition();
+        D.recoverCopies(pending);
         mutations.disconnect();
         observer.disconnect();
         document.removeEventListener("visibilitychange", pump);
+        document.removeEventListener("scrollend", rememberPosition);
         clearTimeout(updateTimer);
         clearTimeout(scanTimer);
         preservePosition(() => { for (const entry of entries.values()) clear(entry); });
+        restoreRebuild(pending,saved);
+        nearby.clear();
         entries.clear();
         scans.clear();
       }

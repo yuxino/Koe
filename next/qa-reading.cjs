@@ -191,6 +191,105 @@ async function readingPosition(browser) {
   console.log("PASS reading position across prefetch, mode changes and stop without native scroll anchoring");
 }
 
+async function replacedArticle(browser) {
+  const prose = Array.from({length:170}, () => '<p>The same sentence appears throughout this article.</p>').join("");
+  const html = '<!doctype html><style>html{overflow-anchor:none}p{margin:0;line-height:30px}</style>' +
+    '<input style="position:fixed;right:0" value=""><main><article>' + prose + '</article></main>';
+  const {page:p,start,close} = await setup(browser,html);
+  await p.evaluate(() => {
+    const field = document.querySelector("input");
+    field.value = "Unsent draft";
+    field.focus();
+    field.setSelectionRange(2,7);
+    window.index = 80;
+    window.anchor = () => document.querySelector("article").children[window.index];
+    window.position = () => anchor().getBoundingClientRect().top;
+    anchor().scrollIntoView({block:"start"});
+  });
+  await start();
+  await p.evaluate(() => {
+    const meter = document.querySelector("[data-koe-reader]").shadowRoot.querySelector(".meter");
+    // The last count can still be visible while the new page starts rendering.
+    window.reported = true;
+    new MutationObserver(() => { window.reported = true; }).observe(meter,{childList:true});
+    window.finished = () => window.reported && KoePage.state().count > 0 && !meter.textContent.includes("…");
+    window.settled = () => finished() && anchor().querySelector("[data-koe-line]") &&
+      anchor().previousElementSibling.querySelector("[data-koe-line]");
+  });
+  await p.waitForFunction(() => settled());
+  for (const kind of ["copy","replace","clean","shorter"]) {
+    if (kind === "shorter") {
+      await p.evaluate(() => {
+        window.index = 129;
+        anchor().scrollIntoView({block:"start"});
+      });
+      await p.waitForFunction(() => settled());
+    }
+    const initial = await p.evaluate(() => position());
+    assert.ok(Math.abs(initial) <= 2);
+    await p.evaluate(({kind,prose}) => {
+      window.reported = false;
+      const article = document.querySelector("article");
+      if (kind === "copy") article.innerHTML += "<p>A new paragraph.</p>";
+      if (kind === "replace") article.replaceWith(article.cloneNode(true));
+      if (kind === "clean" || kind === "shorter") article.innerHTML = prose;
+    },{kind,prose});
+    await p.waitForFunction(() => settled());
+    const state = await p.evaluate(() => {
+      const field = document.activeElement;
+      return {top:position(),draft:[field.value,field.selectionStart,field.selectionEnd],
+        lines:anchor().querySelectorAll("[data-koe-line]").length};
+    });
+    assert.ok(Math.abs(state.top - initial) <= 2,kind + " moved the reading position by " + (state.top-initial));
+    assert.deepEqual(state.draft,["Unsent draft",2,7]);
+    assert.equal(state.lines,1);
+  }
+  await p.evaluate(() => {
+    window.reported = false;
+    const article = document.querySelector("article");
+    article.innerHTML = article.innerHTML;
+    scrollTo(0,document.scrollingElement.scrollHeight);
+  });
+  await p.waitForFunction(() => finished());
+  assert.ok(await p.evaluate(() => position() < -50));
+  await p.evaluate(() => {
+    window.reported = false;
+    const article = document.querySelector("article");
+    article.innerHTML = article.innerHTML;
+    scrollTo(0,0);
+  });
+  await p.locator("article p:first-child " + line).waitFor();
+  await p.waitForFunction(() => finished());
+  assert.equal(await p.evaluate(() => scrollY),0);
+  // Same words, different article or route. Leave the site's offset alone.
+  for (const kind of ["article","route"]) {
+    await p.evaluate(index => {
+      window.index = index;
+      anchor().scrollIntoView({block:"start"});
+    },kind === "article" ? 80 : 30);
+    await p.waitForFunction(() => settled());
+    await p.evaluate(({kind,prose}) => {
+      window.reported = false;
+      const article = document.querySelector("article");
+      if (kind === "article") {
+        const other = article.cloneNode(false);
+        other.id = "second";
+        other.innerHTML = prose;
+        article.replaceWith(other);
+      } else {
+        history.pushState({}, "", "/chapter-two");
+        article.innerHTML = prose;
+      }
+    },{kind,prose});
+    await p.waitForFunction(() => finished() && document.querySelector("article [data-koe-line]"));
+    assert.ok(await p.evaluate(() => position() < -50),kind + " incorrectly restored the old paragraph");
+  }
+  await p.evaluate(() => KoePage.stop());
+  assert.equal(await p.locator("article").innerHTML(),prose);
+  await close();
+  console.log("PASS full article rebuilds, repeated text, draft selection, explicit scrolling and route changes");
+}
+
 async function reconnect(browser) {
   const {page:p,start,click,close} = await setup(browser);
   await p.evaluate(() => {
@@ -494,6 +593,6 @@ async function preview(browser) {
 (async () => {
   const browser = await chromium.launch({headless:true, executablePath:process.env.CHROME_TEST || chromium.executablePath()});
   try {
-    for (const check of [reading,rebuilt,readingPosition,reconnect,races,scopeAndDownload,slowCheck,longPage,inline,links,preview]) await check(browser);
+    for (const check of [reading,rebuilt,readingPosition,replacedArticle,reconnect,races,scopeAndDownload,slowCheck,longPage,inline,links,preview]) await check(browser);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
