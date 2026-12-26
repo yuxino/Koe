@@ -6,6 +6,12 @@ const root=process.cwd(), source=path.join(root,'extension'), scratch=fs.mkdtemp
 const probe=process.env.KOE_TEST_READER==="1"?"required":
   (process.env.GITHUB_ACTIONS==="true" && process.env.KOE_TEST_READER!=="0"?"optional":null);
 const executablePath=process.env.CHROME_TEST || chromium.executablePath();
+// Chrome for Testing and Google Chrome can return the same availability
+// while receiving different component updates. Use the runner's installed
+// Chrome for the native probe only, always with a disposable browser profile.
+const runnerChrome='/opt/google/chrome/chrome';
+const nativeChrome=process.env.KOE_NATIVE_CHROME ||
+  (process.env.GITHUB_ACTIONS==="true" && fs.existsSync(runnerChrome) ? runnerChrome : null);
 const sourceManifest=JSON.parse(fs.readFileSync(path.join(source,'manifest.json')));
 assert.deepEqual(sourceManifest.permissions,['activeTab','scripting']);assert.equal(sourceManifest.host_permissions,undefined);
 fs.mkdirSync(test,{recursive:true});fs.cpSync(source,test,{recursive:true});
@@ -36,9 +42,18 @@ async function run(){
  try{
  // Chrome's official toolbar-action emulation uses an ephemeral debugging pipe.
  // Load the unmodified extension without any QA worker or site grant.
- ctx=await chromium.launchPersistentContext(path.join(scratch,'exact'),{headless:true,locale:"en-US",executablePath,
-   ...(probe?{ignoreDefaultArgs:['--disable-background-networking','--disable-component-update']}:{}),
-   args:['--enable-unsafe-extension-debugging','--disable-extensions-except='+source,'--load-extension='+source]});
+ const chromePath=(probe && nativeChrome) || executablePath;
+ const ignoreDefaultArgs=['--disable-extensions'];
+ if(probe) {
+   ignoreDefaultArgs.push('--disable-background-networking','--disable-component-update','--disable-component-extensions-with-background-pages');
+   console.log('Native probe browser:',chromePath===nativeChrome?'installed Chrome':'test browser');
+ }
+ ctx=await chromium.launchPersistentContext(path.join(scratch,'exact'),{headless:true,locale:"en-US",executablePath:chromePath,
+   ignoreDefaultArgs,args:['--enable-unsafe-extension-debugging']});
+ const session=await ctx.browser().newBrowserCDPSession();
+ const loaded=await session.send('Extensions.loadUnpacked',{path:source});
+ assert.equal(loaded.id,idFor(source));
+ await session.detach();
  const p=await ctx.newPage();await p.goto('chrome-extension://'+idFor(source)+'/popup.html');assert.match(await p.title(),/Koe/);console.log('PASS production MV3 loads with only activeTab+scripting; popup title verified');
  await p.close();
  const tab=await ctx.newPage();

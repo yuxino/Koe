@@ -330,6 +330,27 @@ test("the captions panel does not claim a new download for a cached pair on a ne
   }
 });
 
+test("a failed start after pack setup offers retry without guessing the cause", async () => {
+  const {elements,page,jobs}=await session({observeSetup:true,configure(win){
+    const create=win.Translator.create;
+    win.Translator.availability=async()=>"downloadable";
+    win.Translator.create=async()=>{
+      win.Translator.create=create;
+      throw Error("translation service crashed");
+    };
+  }});
+  elements.translate.dispatchEvent(new Event("click"));
+  await flush();
+  assert.equal(jobs.length,0);
+  assert.match(elements.status.textContent,/original captions/);
+  assert.doesNotMatch(elements.status.textContent,/connection|space|download/i);
+  assert.equal(elements.translate.textContent,"Try again");
+  elements.translate.dispatchEvent(new Event("click"));
+  await flush();
+  assert.equal(jobs.length,1);
+  page.KoeNativeSession.stop();
+});
+
 test("a stalled caption check can be retried without letting the old check change the controls", async () => {
   let slow, resume, checks=0;
   const {elements,page}=await session({observeSetup:true,configure(win){

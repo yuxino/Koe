@@ -87,7 +87,7 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
     same:t("Choose a language different from the original.","请选择与原文不同的语言。"),
     invalid:t("Choose the language of the original captions.","请先选择原文字幕的语言。"),
     check:t("Couldn’t check the language pack. Try again.","暂时无法检查语言包，请重试。"),
-    download:t("Chrome couldn’t prepare translation. Check your connection and free space.","Chrome 未能准备好翻译。请检查网络和可用空间。"),
+    download:t("Chrome couldn’t prepare translation. The original captions are still on.","Chrome 未能启动翻译。原字幕仍会显示。"),
     activation:t("Click again to allow the browser to start translation.","请再点一次，让浏览器启动本地翻译。"),
     start:t("Translation didn’t start. Retry or keep watching with the original captions.","翻译未启动。可以重试，或继续看原字幕。")
   };

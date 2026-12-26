@@ -9,7 +9,7 @@
     unsupported:t("Local translation needs a supported desktop Chrome on a secure page.","请在支持本地翻译的桌面 Chrome 中打开安全网页。"),
     unavailable:t("This pair isn’t available right now. Retry or change languages in Koe.","这组语言暂时不可用。请重试或在 Koe 中更换语言。"),
     activation:t("Start local translation from this page.","请在网页上点击开始翻译。"),
-    download:t("Chrome couldn’t prepare translation. Check your connection and free space.","Chrome 未能准备好翻译。请检查网络和可用空间。"),
+    download:t("Chrome couldn’t prepare translation. You can keep reading the original.","Chrome 未能启动翻译。你可以继续阅读原文。"),
     check:t("Can’t check the language pack.","暂时无法检查语言包。")
   };
 
@@ -185,7 +185,7 @@
             t("Start translation","开始翻译"), () => prepare(true));
         } else {
           message(errors[error.code] || t("Translation couldn’t start.","暂时无法启动翻译。"),
-            t("Try again","重试"), () => prepare());
+            t("Try again","重试"), () => prepare(allowDownload));
         }
       } finally {
         if (attempt === setupAttempt) clearTimeout(slowTimer);

@@ -65,6 +65,7 @@ node scripts/build-reader-demo.cjs
 
 1. [Chrome 工具栏测试接口](https://developer.chrome.com/blog/debug-extensions-puppeteer-devtools-agents) 会触发本次操作的 `activeTab` 授权。只调 `chrome.action.openPopup()` 时，正式扩展能显示弹窗，却无法注入测试页。现用 `Extensions.triggerAction` 在一次性测试配置中打开正式扩展，再操作弹窗里的按钮。正式清单没有站点授权和测试后台。另一个副本只在本机页面上做共存和全屏测试。
 2. Chrome for Testing 159.0.8154.6 在本机文章和在线 MDN 文档上实测选段、开启及恢复。MDN 原段和链接恢复后逐字一致。视频从相同工具栏入口启动，跳到 2.6 秒，双轨显示，关闭后原轨道模式恢复。以上检查无需模型输出。
-3. 在当前 Linux 测试机的全新配置中，Chrome 159.0.8154.112 返回 `downloadable`，点击后 12 秒看到重试提示，等待 90 秒仍没读到中文。161.0.8219.4 在此环境返回 `unavailable`。旧版 147 的视频翻译准备也曾超时。这些结果只代表对应测试环境。
-4. 本地执行 `npm run qa:extension` 只验收入口。设 `KOE_TEST_READER=1` 要求全新配置真实产出中文，不能使用固定回包或第二条字幕替代。可加 `KOE_TEST_MDN=1` 检查第二个网站。需要联网，Chrome 可能下载语言包。若语言对不可用或超时，严格模式会失败。
-5. GitHub Actions 的临时浏览器会尝试原生翻译。若组件服务不可用，日志会显示 `NATIVE MODEL UNVERIFIED` 警告，其他回归仍继续。只有 `NATIVE ARTICLE`、`NATIVE DYNAMIC`、`NATIVE SUBTITLE` 和在线 MDN 的独立输出检查才能证明对应场景已拿到译文。设 `KOE_TEST_READER=0` 可关闭在线探测。
+3. 在当前 Linux 测试机的全新配置中，Chrome for Testing 159.0.8154.112 返回 `downloadable`，点击后 12 秒看到重试提示，等待 90 秒仍没读到中文。161.0.8219.4 在此环境返回 `unavailable`。旧版 147 的视频翻译准备也曾超时。这些结果只代表对应测试环境。
+4. 换成相同版本号的 Google Chrome，浏览器日志确认安装了 TranslateKit 和英译中语言包，随即报告翻译服务崩溃。这个容器没有提供进程读取的 CPU 信息。原先只建议查网络和存储空间，现提示可以继续读原文或看原字幕。用户已确认该语言对后，直接点一次「重试」即可。不会预先替用户确认其他语言对。
+5. 本地执行 `npm run qa:extension` 只验收入口。设 `KOE_TEST_READER=1` 要求全新配置真实产出中文，不能使用固定回包或第二条字幕替代。用 `KOE_NATIVE_CHROME` 指定 Google Chrome 可执行文件的路径，可加 `KOE_TEST_MDN=1` 检查第二个网站。需要联网，Chrome 可能下载语言包。若语言对不可用或超时，严格模式会失败。
+6. GitHub Actions 优先用临时机器上的 Google Chrome 和一次性配置尝试原生翻译。若组件服务不可用，日志会显示 `NATIVE MODEL UNVERIFIED` 警告，其他回归仍继续。只有 `NATIVE ARTICLE`、`NATIVE DYNAMIC`、`NATIVE SUBTITLE` 和在线 MDN 的独立输出检查才能证明对应场景已拿到译文。设 `KOE_TEST_READER=0` 可关闭在线探测。

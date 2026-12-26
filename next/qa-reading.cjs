@@ -154,7 +154,19 @@ async function scopeAndDownload(browser) {
   await p.getByRole("button",{name:"开始翻译"}).waitFor();
   assert.match(await p.locator(".detail").innerText(), /需要时下载语言包/);
   assert.equal(await p.evaluate(() => window.created),0);
+  await p.evaluate(() => {
+    const create = window.Translator.create;
+    window.Translator.create = async () => {
+      window.Translator.create = create;
+      throw new Error("translation service crashed");
+    };
+  });
   await click("开始翻译");
+  await p.getByText(/继续阅读原文/).waitFor();
+  assert.doesNotMatch(await p.locator(".detail").innerText(), /网络|磁盘|下载失败/);
+  assert.equal(await p.locator(line).count(),0);
+  // The user already agreed to set up this pair on this page.
+  await click("重试");
   await waitForCount(p,1);
   assert.equal(await p.locator("#intro " + line).count(),1);
   assert.equal(await p.evaluate(() => window.log.length),1);
