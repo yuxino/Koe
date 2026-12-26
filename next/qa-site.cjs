@@ -13,8 +13,11 @@ const server=http.createServer((req,res)=>{let p=path.resolve(root,'.'+new URL(r
  await page.goto(url+'/site/');await page.evaluate(()=>document.fonts.ready);
  await page.screenshot({path:'site-'+width+'.png',fullPage:true});
  await page.keyboard.press('Tab');assert.equal(await page.locator(':focus').getAttribute('class'),'skip');
- await page.keyboard.press('Enter');assert.match(page.url(),/#main$/);assert.equal(await page.locator(':focus').getAttribute('id'),'main');
- await page.locator('.hero .btn-primary').click();assert.match(page.url(),/#demo$/);
+ // Chromium may dispatch same-page navigation after the key event returns.
+ await page.keyboard.press('Enter');
+ await page.waitForURL(/#main$/);
+ await page.locator('main#main:focus').waitFor();
+ await page.locator('.hero .btn-primary').click();await page.waitForURL(/#demo$/);
  assert.equal(await page.title(),'Koe — Keep the original. Watch in two languages.');
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+width);
  const original=page.locator('[data-mode=original]'),dual=page.locator('[data-mode=dual]');
@@ -39,22 +42,22 @@ const server=http.createServer((req,res)=>{let p=path.resolve(root,'.'+new URL(r
    await summary.click();assert.equal(await menu.evaluate(m=>m.open),true);
    await page.screenshot({path:'mobile-menu-'+width+'.png'});
    await page.keyboard.press('Escape');assert.equal(await menu.evaluate(m=>m.open),false);
-   await summary.click();await menu.locator('a[href="#privacy"]').click();assert.match(page.url(),/#privacy$/);
+   await summary.click();await menu.locator('a[href="#privacy"]').click();await page.waitForURL(/#privacy$/);
    assert.equal(await menu.evaluate(m=>m.open),false);
-   await summary.click();await menu.locator('a[href="#faq"]').click();assert.match(page.url(),/#faq$/);
+   await summary.click();await menu.locator('a[href="#faq"]').click();await page.waitForURL(/#faq$/);
  } else {
-   await page.locator('header a.secondary-nav[href="#privacy"]').click();assert.match(page.url(),/#privacy$/);
-   await page.locator('header a.secondary-nav[href="#faq"]').click();assert.match(page.url(),/#faq$/);
+   await page.locator('header a.secondary-nav[href="#privacy"]').click();await page.waitForURL(/#privacy$/);
+   await page.locator('header a.secondary-nav[href="#faq"]').click();await page.waitForURL(/#faq$/);
  }
  for(const faq of await page.locator('.faq details').all()){
    const summary=faq.locator('summary');await summary.click();assert.equal(await faq.evaluate(e=>e.open),true);assert.equal(await faq.locator('p').isVisible(),true);
    await summary.click();assert.equal(await faq.evaluate(e=>e.open),false);
  }
- await page.locator('footer [data-locale-link]').click();assert.match(page.url(),/\/site\/zh\/#faq$/);
+ await page.locator('footer [data-locale-link]').click();await page.waitForURL(/\/site\/zh\/#faq$/);
  assert.equal(await page.locator('html').getAttribute('lang'),'zh-CN');
- await page.locator('footer a[href="#demo"]').click();assert.match(page.url(),/#demo$/);
- await page.locator('footer [data-locale-link]').click();assert.match(page.url(),/\/site\/#demo$/);
- await page.locator('header .brand').click();assert.match(page.url(),/\/site\/$/);
+ await page.locator('footer a[href="#demo"]').click();await page.waitForURL(/#demo$/);
+ await page.locator('footer [data-locale-link]').click();await page.waitForURL(/\/site\/#demo$/);
+ await page.locator('header .brand').click();await page.waitForURL(/\/site\/$/);
  // Validate the external CTA destination without fetching third-party content in CI.
  let external=false;await page.route('https://github.com/yuxino/Koe/pull/2',route=>{external=true;return route.fulfill({status:200,body:'External navigation destination verified'})});
  await page.locator('.hero .btn-secondary').click();assert.equal(external,true);assert.equal(page.url(),'https://github.com/yuxino/Koe/pull/2');
