@@ -236,7 +236,7 @@
 
     // Stick to the same paragraph across consecutive switches. A previously
     // clipped paragraph can move fully into view when translations disappear.
-    let pinned, scrollAt;
+    let pinned, pinnedTop, scrollAt;
     function preservePosition(render, prefetch = false) {
       if (!entries.get(pinned)?.count || scrollY !== scrollAt) pinned = null;
       let anchor = pinned;
@@ -245,12 +245,16 @@
         const rect = entry.el.getBoundingClientRect();
         if (rect.top >= 0 && rect.top < innerHeight) { anchor = entry.el; break; }
       }
-      const top = anchor?.getBoundingClientRect().top;
+      const measured = anchor?.getBoundingClientRect().top;
+      // scrollBy rounds to a device pixel. Reuse the original target across
+      // consecutive insertions instead of adding that rounding error each time.
+      const top = pinned && Math.abs(measured - pinnedTop) < 1 ? pinnedTop : measured;
       render();
       if (anchor?.isConnected) {
         const delta = anchor.getBoundingClientRect().top - top;
         if (delta) scrollBy({top:delta, behavior:"instant"});
         pinned = anchor;
+        pinnedTop = top;
         scrollAt = scrollY;
       }
     }
