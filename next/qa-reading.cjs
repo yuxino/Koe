@@ -226,7 +226,7 @@ async function replacedArticle(browser) {
       await p.waitForFunction(() => settled());
     }
     const initial = await p.evaluate(() => position());
-    assert.ok(Math.abs(initial) <= 2);
+    assert.ok(Math.abs(initial) <= 2,kind + " shifted the paragraph before the rebuild to " + initial);
     await p.evaluate(({kind,prose}) => {
       window.reported = false;
       const article = document.querySelector("article");

@@ -14,6 +14,10 @@
     const nearby = new Set();
     let bookmark;
 
+    // scrollIntoView can round a paragraph start just above the viewport.
+    // Pinning its successor would scroll the first translation out of view.
+    const startsInView = top => top >= -1 && top < innerHeight;
+
     // Keep one visible paragraph after scrolling settles. A full rerender
     // disconnects the old nodes before the mutation observer can measure them.
     function rememberPosition() {
@@ -22,7 +26,7 @@
       for (const entry of nearby) {
         if (!entry.count) continue;
         const {top, width} = entry.el.getBoundingClientRect();
-        if (width && top >= -1 && top < (bookmark?.top ?? innerHeight)) {
+        if (width && startsInView(top) && (!bookmark || top < bookmark.top)) {
           bookmark = {el:entry.el, top, y:scrollY, url:document.URL};
         }
       }
@@ -318,7 +322,7 @@
       if (!anchor) for (const entry of entries.values()) {
         if (!entry.near || (!prefetch && !entry.count)) continue;
         const rect = entry.el.getBoundingClientRect();
-        if (rect.top >= 0 && rect.top < innerHeight) { anchor = entry.el; break; }
+        if (startsInView(rect.top)) { anchor = entry.el; break; }
       }
       const measured = anchor?.getBoundingClientRect().top;
       // scrollBy rounds to a device pixel. Reuse the original target across
