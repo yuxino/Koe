@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/brand/product-icon.png" width="96" height="96" alt="Koe">
+  <a href="docs/brand/product-icon.png"><img src="https://cdn.jsdelivr.net/gh/yuxino/Koe@main/docs/brand/product-icon.png" width="96" height="96" alt="Koe"></a>
   <h1>Koe</h1>
   <p>读外文网页、看视频，原文和译文一起看。</p>
   <p><a href="https://koe.yuxino.cn/">官网</a> · <a href="https://github.com/yuxino/Koe/releases/tag/v0.2.6-beta">Chrome 测试版</a> · <a href="https://github.com/yuxino/Koe/releases/tag/v1.9.6">Mac 稳定版</a></p>
