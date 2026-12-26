@@ -153,7 +153,9 @@ module.exports = async function checkReader({ctx,page,url,extensionId,call,probe
     await page.goto(article);
     const original=await page.locator("article").innerHTML();
     await lookup(false);
-    await page.locator("#intro em").dblclick();
+    // The visual midpoint of “open the window” can select only a space.
+    await page.locator("#intro em").dblclick({position:{x:8,y:8}});
+    assert.equal(await page.evaluate(()=>getSelection().toString().trim()),"open");
     await openPopup("translate","selection");
     await reader.waitFor();
     const status=await pair();

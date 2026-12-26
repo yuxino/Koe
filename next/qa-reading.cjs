@@ -479,6 +479,14 @@ async function lookup(browser) {
   assert.equal(empty.ok,false);
   assert.ok(empty.reason);
   await p.evaluate(() => {
+    const node = document.querySelector("main p").firstChild;
+    getSelection().setBaseAndExtent(node,3,node,4);
+  });
+  assert.equal(await p.evaluate(() => getSelection().toString())," ");
+  assert.equal((await open()).ok,false);
+  assert.equal(await p.evaluate(() => KoeStartPage({from:"en",to:"zh",mode:"dual",scope:"selection"}).ok),false);
+  assert.equal(await p.locator("[data-koe-reader]").count(),0);
+  await p.evaluate(() => {
     const first = document.querySelector("main p");
     const end = first.querySelector("em").firstChild;
     getSelection().setBaseAndExtent(first.firstChild,4,end,end.length);
