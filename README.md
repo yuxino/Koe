@@ -1,23 +1,26 @@
 <div align="center">
-  <img src="./assets/koe-avatar.png" alt="Koe" width="128">
+  <a href="docs/brand/product-icon.png"><img src="https://cdn.jsdelivr.net/gh/yuxino/Koe@main/docs/brand/product-icon.png" width="96" height="96" alt="Koe"></a>
   <h1>Koe</h1>
   <p>Read web pages and watch videos in two languages.</p>
-  <p><a href="https://koe.yuxino.cn/en.html">Website</a> · <a href="README_ZH.md">简体中文</a></p>
+  <p><a href="https://koe.yuxino.cn/en.html">Website</a> · <a href="https://github.com/yuxino/Koe/releases/tag/v0.2.6-beta">Chrome Beta</a> · <a href="https://github.com/yuxino/Koe/releases/tag/v1.9.6">Mac stable</a></p>
+  <p><strong>English</strong> · <a href="README_ZH.md">简体中文</a></p>
 </div>
 
-- **Translate a page or existing captions.** [Koe Beta 0.2.4 for desktop Chrome](https://github.com/yuxino/Koe/releases/tag/v0.2.4-beta) keeps the original in view. It’s free and needs no API key.
+- **Translate a page or existing captions.** [Koe Beta 0.2.6 for desktop Chrome](https://github.com/yuxino/Koe/releases/tag/v0.2.6-beta) keeps the original in view. On-device translation is free and needs no API key.
 - **No captions?** [Koe 1.9.6 for Mac](https://github.com/yuxino/Koe/releases/tag/v1.9.6) generates subtitles from speech using Whisper on your Mac. This is the stable release.
 
-## Chrome extension · Beta 0.2.4
+## Chrome extension · Beta 0.2.6
 
 [Try bilingual reading](https://koe.yuxino.cn/reading-en.html) with a hand-written translation, or [try two subtitle tracks](https://koe.yuxino.cn/captions-en.html) on a silent clip. Neither sample needs the extension. Choose **Use Chrome translation** in the reader to try the browser’s own model.
 
-**Install or update manually.** Disable any older Koe Beta. You can keep the Mac version and Helper. Extract [Koe-Beta-0.2.4.zip](https://github.com/yuxino/Koe/releases/download/v0.2.4-beta/Koe-Beta-0.2.4.zip) into a new folder. In desktop Chrome, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Updates and settings migration aren’t automatic.
+**Install or update manually.** Disable any older Koe Beta. You can keep the Mac version and Helper. Extract [Koe-Beta-0.2.6.zip](https://github.com/yuxino/Koe/releases/download/v0.2.6-beta/Koe-Beta-0.2.6.zip) into a new folder. In desktop Chrome, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Updates and settings migration aren’t automatic.
 
-- **Web pages** — Open Koe Beta → Web page → Translate page. Each translation appears under the original. To translate one paragraph, select a few words and choose **Translate selected paragraphs**. Press **Alt + J** to hide or show translations. PDFs, images and embedded pages are skipped.
+- **Web pages** — Open Koe Beta → Web page → Translate page. Each translation appears under the original. Highlight a word or sentence and choose **Translate just the selection**. For context, choose **Translate selected paragraphs**. Press **Alt + J** to hide or show translations. PDFs, images and embedded pages are skipped.
 - **Videos** — Turn on captions, then choose Subtitles → Open subtitles on this tab. Select a second track or translate the first. Press **Alt + L** (**Option + L** on Mac) to switch between the original and both lines. YouTube support is experimental. Turn on CC yourself and reopen Koe after switching videos.
 
-Chrome translates text on your device. It must support the selected language pair and may need to download a language pack first. Some Linux systems can’t start translation. You can still pair two existing subtitle tracks. The Beta has no cloud fallback and doesn’t transcribe, record or upload audio. Site scripts can read translations displayed on the page.
+Chrome translates text on your device. It must support the selected language pair and may need to download a language pack first. Some Linux systems can’t start translation. You can still pair two existing subtitle tracks. Koe never switches to the cloud automatically. It doesn’t transcribe, record or upload audio. Site scripts can read translations displayed on the page.
+
+**Optional Azure translation for selections.** Only after you review the selection, choose **Send to Azure** and allow access does Koe send the selection, language pair and your own key to Microsoft. Charges may apply. Avoid sending sensitive text. The key is temporary unless you choose to save it unencrypted in extension storage.
 
 ## Mac stable release · 1.9.6
 
@@ -76,7 +79,7 @@ The direct media path supports public, unencrypted, non-byte-range HLS VOD with 
 
 ## Development
 
-The [Beta source](https://github.com/yuxino/Koe/tree/v0.2.4-beta/next) is separate. The following instructions cover the Mac release on `main`.
+The [Beta source](https://github.com/yuxino/Koe/tree/v0.2.6-beta/next) is separate. The following instructions cover the Mac release on `main`.
 
 The extension is plain Manifest V3 JavaScript with no build step. Reload it from `chrome://extensions` after changes. The optional Helper is a Swift package under `helper/`.
 
