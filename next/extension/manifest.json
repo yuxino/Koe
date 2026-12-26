@@ -1,11 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Koe Beta",
-  "description": "Translate web pages and video captions on device. Read both languages or switch back to the original. No API key or recording.",
-  "version": "0.2.5",
+  "description": "Translate pages, selections and subtitles on device. Optionally send selected text to Azure Translator with your own key.",
+  "version": "0.2.6",
   "permissions": [
     "activeTab",
     "scripting"
+  ],
+  "optional_host_permissions": [
+    "https://api.cognitive.microsofttranslator.com/*"
   ],
   "action": {
     "default_title": "Koe Beta",
@@ -16,7 +19,7 @@
     }
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'"
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src https://api.cognitive.microsofttranslator.com; base-uri 'none'; form-action 'none'"
   },
   "icons": {
     "16": "icons/icon-16.png",

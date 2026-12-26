@@ -13,14 +13,17 @@ assert.equal(manifest.name, 'Koe Beta');
 assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
 assert.equal(manifest.version, require('../package.json').version);
 assert.deepEqual(manifest.permissions, ['activeTab', 'scripting']);
-for (const field of ['host_permissions', 'optional_host_permissions', 'optional_permissions',
+assert.deepEqual(manifest.optional_host_permissions, ['https://api.cognitive.microsofttranslator.com/*'], 'Unexpected optional host');
+assert.equal(manifest.content_security_policy.extension_pages,
+  "script-src 'self'; object-src 'none'; connect-src https://api.cognitive.microsofttranslator.com; base-uri 'none'; form-action 'none'");
+for (const field of ['host_permissions', 'optional_permissions',
   'content_scripts', 'background', 'key', 'update_url']) {
   assert.ok(!(field in manifest), 'Unexpected beta manifest field: ' + field);
 }
 
 const files = [
   'manifest.json', 'core.js', 'content.js', 'reader.js', 'page-dom.js', 'page-session.js', 'lookup.js', 'page.js',
-  'popup.html', 'popup.css', 'popup.js',
+  'popup.html', 'popup.css', 'popup.js', 'azure.js', 'azure-popup.js',
   'icons/icon-16.png', 'icons/icon-32.png', 'icons/icon-48.png', 'icons/icon-128.png'
 ];
 const filename = 'Koe-Beta-' + manifest.version + '.zip';

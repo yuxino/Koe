@@ -1,14 +1,15 @@
 {
   "name": "koe-native-preview-qa",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "check": "node --check extension/core.js && node --check extension/content.js && node --check extension/popup.js && node --check extension/reader.js && node --check extension/page-dom.js && node --check extension/page-session.js && node --check extension/lookup.js && node --check extension/page.js && node --check site/assets/caption-core.js && node --check site/demo.js",
+    "check": "node --check extension/core.js && node --check extension/content.js && node --check extension/popup.js && node --check extension/azure.js && node --check extension/azure-popup.js && node --check extension/reader.js && node --check extension/page-dom.js && node --check extension/page-session.js && node --check extension/lookup.js && node --check extension/page.js && node --check site/assets/caption-core.js && node --check site/demo.js",
     "qa:site": "node qa-site.cjs",
     "qa:extension": "node qa-extension.cjs",
     "qa:reading": "node qa-reading.cjs",
-    "qa": "npm run check && npm test && npm run qa:reading && npm run qa:site && npm run qa:extension",
+    "qa:byok": "node qa-byok.cjs",
+    "qa": "npm run check && npm test && npm run qa:byok && npm run qa:reading && npm run qa:site && npm run qa:extension",
     "fixture": "node scripts/serve-fixture.cjs",
     "package:preview": "node scripts/package-preview.cjs"
   },

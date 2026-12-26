@@ -44,3 +44,29 @@ option { color: var(--ink); background: var(--paper) }
 #lookup:not([hidden]) ~ #translate:hover { box-shadow: inset 0 0 0 1px var(--accent) }
 #status { margin-top: 12px; font-size: 12px; color: var(--muted); line-height: 1.55 }
 p { color: var(--muted); line-height: 1.65; font-size: 13px }
+
+/* Provider-specific controls stay off the local reading screen. */
+#azureOpen, #azureForget { color: var(--accent); font-size: 12px; width: 100%; margin-top: 9px }
+#azureOpen { border-radius: 0; border-top: 1px solid var(--edge); padding: 10px 2px 3px }
+#azurePanel { font-size: 12px; color: var(--muted) }
+#azurePanel header { margin: -4px -6px 11px }
+#azurePanel header button { color: var(--accent); font-size: 13px; min-height: 36px }
+#azurePanel h2 { font-size: 16px; margin: 0; color: var(--ink) }
+#azurePanel .pair { margin: 11px 0; padding: 0; border: none; gap: 6px }
+#azurePanel .pair > span { line-height: 40px }
+#azurePanel select { font-size: 13px; padding-inline: 5px }
+#azureKey { display: block; border: 1px solid var(--edge); border-radius: 9px; background: transparent; color: var(--ink); padding: 9px; width: 100%; margin-top: 4px }
+.remember { display: flex; gap: 7px; align-items: center; min-height: 35px; cursor: pointer }
+.remember input { accent-color: var(--accent); margin: 0; width: 15px; height: 15px }
+#azureNotice { font-size: 12px; line-height: 1.5; margin: 2px 0 0 }
+#azurePreview, #azureResult { max-height: 76px; overflow: auto; color: var(--ink); font-size: 14px; background: var(--wash); border-radius: 10px; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text }
+#azurePreview:empty { display: none }
+#azureCount:not(:empty) { margin: 0 0 4px; font-variant-numeric: tabular-nums }
+#azureResult { margin-top: 10px; font-size: 15px; border-inline-start: 3px solid var(--accent) }
+#azureStatus:not(:empty) { margin-top: 10px; color: var(--accent); font-weight: 600 }
+#azureCancel { background: var(--wash); color: var(--accent); width: 100%; min-height: 40px; margin-top: 10px }
+#azureSend { font-size: 13px; margin-top: 10px }
+#azureSend:disabled { cursor: default; opacity: .6 }
+#azureSend:has(+ #azureCancel:not([hidden])) { display: none }
+#azureForget { margin-top: 5px }
+@media(max-width:341px){ body { width: 100vw } main { padding-inline: 12px } }

@@ -102,7 +102,7 @@ inspect();
 
 async function onTab(message, action) {
   interacted = true;
-  const controls = [start, stop, translate, restore, from, to, scope, mode, $("swap"), web, video, lookup];
+  const controls = [start, stop, translate, restore, from, to, scope, mode, $("swap"), web, video, lookup, $("azureOpen")];
   controls.forEach(c => { c.disabled = true; });
   status.textContent = message;
   try {

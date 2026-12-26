@@ -69,6 +69,10 @@ test('beta packaging rejects QA host grants and missing required files', t => {
   const manifest = fs.readFileSync(manifestPath, 'utf8');
   fs.writeFileSync(manifestPath, JSON.stringify({...JSON.parse(manifest), host_permissions: ['http://127.0.0.1/*']}));
   assert.throws(build, /host_permissions/);
+  fs.writeFileSync(manifestPath, JSON.stringify({...JSON.parse(manifest), optional_host_permissions: ['https://*/*']}));
+  assert.throws(build, /Unexpected optional host/);
+  fs.writeFileSync(manifestPath, JSON.stringify({...JSON.parse(manifest), content_security_policy: {extension_pages:"script-src 'self'"}}));
+  assert.throws(build, /connect-src/);
   fs.writeFileSync(manifestPath, manifest);
   fs.unlinkSync(path.join(cwd, 'extension', 'popup.js'));
   assert.throws(build, /popup\.js/);

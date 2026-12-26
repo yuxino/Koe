@@ -56,7 +56,14 @@ async function run(){
  const loaded=await session.send('Extensions.loadUnpacked',{path:source});
  assert.equal(loaded.id,idFor(source));
  await session.detach();
- const p=await ctx.newPage();await p.goto('chrome-extension://'+idFor(source)+'/popup.html');assert.match(await p.title(),/Koe/);console.log('PASS production MV3 loads with only activeTab+scripting; popup title verified');
+ const p=await ctx.newPage();await p.goto('chrome-extension://'+idFor(source)+'/popup.html');assert.match(await p.title(),/Koe/);
+ const initial=await p.evaluate(async()=>({
+   granted:(await chrome.permissions.getAll()).origins || [],
+   optional:chrome.runtime.getManifest().optional_host_permissions,
+   languages:document.querySelector('#from').options.length
+ }));
+ assert.deepEqual(initial,{granted:[],optional:['https://api.cognitive.microsofttranslator.com/*'],languages:39});
+ console.log('PASS production MV3 loads with activeTab+scripting, 39 native choices and zero granted hosts');
  await p.close();
  const tab=await ctx.newPage();
  tab.setDefaultTimeout(6000);
