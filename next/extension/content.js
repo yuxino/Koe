@@ -62,11 +62,15 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
     for (const [value,name] of options) add(el,"option",{value},name);
     return el;
   }
-  const choices=tracks.map((track,i)=>[String(i),C.trackLabel(track)]);
-  const source=select("source",t("Original","原文字幕"),choices);
+  const source=select("source",t("Original","原文字幕"));
+  const target=select("target",t("Second subtitle track","第二条字幕"),[["",t("None","无")]]);
+  function addChoice(track,index) {
+    const label=C.trackLabel(track);
+    for (const el of [source,target]) add(el,"option",{value:String(index)},label);
+  }
+  tracks.forEach(addChoice);
   source.value=String(Math.max(0,tracks.findIndex(track=>track.mode==="showing")));
   source.parentNode.hidden=!!youtube;
-  const target=select("target",t("Second subtitle track","第二条字幕"),[["",t("None","无")],...choices]);
   target.parentNode.hidden=tracks.length<2;
   const from=select("from",youtube?t("YouTube CC language","YouTube CC 字幕语言"):t("Original language","原文语言"),[["",t("Choose a language","选择语言")],...languages]);
   const local=select("local",t("Translate on this device","本地翻译"),[["",t("Off","关闭")],...languages]);
@@ -197,7 +201,8 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
   function readOriginal() {
     const current=C.cueText(selected(source));
     if (!youtube) return current;
-    if (waitingForCC && !current) {
+    // A blank between lines can also arrive just before the seeking event.
+    if (!current) {
       unchangedSince=null;
       return "";
     }
@@ -327,8 +332,18 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
   listen(video,"emptied",stop);
   for (const track of tracks) listen(track,"cuechange",tick);
   listen(video.textTracks,"removetrack",event=>{if (tracks.includes(event.track)) stop();});
-  listen(video.textTracks,"addtrack",event=>{
-    if (C.isCaption(event.track)) status.textContent=t("Captions changed. Reopen Koe to refresh the list.","字幕轨有变化，重新打开 Koe 可刷新列表。");
+  listen(video.textTracks,"addtrack",({track})=>{
+    if (!C.isCaption(track) || tracks.includes(track)) return;
+    if (youtube) {
+      status.textContent=t("Captions changed. Reopen Koe to refresh the list.","字幕轨有变化，重新打开 Koe 可刷新列表。");
+      return;
+    }
+    // Append instead of renumbering the current selections or resetting translation.
+    addChoice(track,tracks.length);
+    tracks.push(track);
+    target.parentNode.hidden=false;
+    listen(track,"cuechange",tick);
+    if (track.mode==="showing") restore.push(C.setHidden(track));
   });
   listen(translate,"click",async()=>{
     if (isPreparing||isLocal) {
@@ -367,7 +382,11 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
       failure(error);
     }
   });
-  globalThis.KoeNativeSession={stop,show(){panel.hidden=false;reopen.hidden=true;return true;}};
+  globalThis.KoeNativeSession={stop,show(){
+    // A visible-CC session needs a fresh native adapter from the popup.
+    if (youtube && [...video.textTracks].some(C.isCaption)) return false;
+    panel.hidden=false;reopen.hidden=true;return true;
+  }};
   mount();applyTracks();position();
   return {ok:true,tracks:tracks.length,adapter:youtube?"youtube-visible-cc":"native-texttrack"};
 })();

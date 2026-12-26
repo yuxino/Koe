@@ -7,7 +7,7 @@ const content = fs.readFileSync(require.resolve("../extension/content.js"), "utf
 
 // Run the shipped panel and adapter. Only the DOM, animation clock and browser
 // model are fakes. Model replies can arrive before the next caption poll.
-async function session({configure, observeSetup} = {}) {
+async function session({configure, observeSetup, nativeTracks} = {}) {
   const elements = {}, jobs = [], writes = [];
   let caption;
   class Element extends EventTarget {
@@ -64,6 +64,13 @@ async function session({configure, observeSetup} = {}) {
   configure?.(page);
   page.window = document.defaultView = page;
   cue.ownerDocument = document;
+  if (nativeTracks) {
+    page.location = new URL("https://example.test/watch");
+    document.querySelectorAll = selector => selector === "video" ? [video] : [];
+    video.textTracks[Symbol.iterator] = () => nativeTracks[Symbol.iterator]();
+    assert.equal(vm.runInNewContext(content, page).adapter, "native-texttrack");
+    return {video, elements, page, writes};
+  }
   assert.equal(vm.runInNewContext(content, page).adapter, "youtube-visible-cc");
   for (const [select, value] of [[elements.from, "en"], [elements.local, "zh"]]) {
     select.value = value;
@@ -99,6 +106,72 @@ async function session({configure, observeSetup} = {}) {
     }
   };
 }
+
+test("an empty CC gap before a seek cannot let a cached old line flash on return", async () => {
+  const s = await session();
+  s.jobs[0].resolve("old");
+  await flush();
+  s.cue.textContent = "";
+  s.poll();
+  assert.equal(s.writes.at(-1), "");
+  s.video.seeking = true;
+  s.video.currentTime = 42;
+  s.video.dispatchEvent(new Event("seeking"));
+  s.cue.textContent = "First";
+  s.video.seeking = false;
+  s.video.dispatchEvent(new Event("seeked"));
+  await flush();
+  assert.equal(s.writes.at(-1), "");
+  assert.equal(s.writes.filter(line => line === "old").length, 1);
+  await s.checkNextCue();
+});
+
+test("reopening from the popup offers late native tracks without losing selections or duplicating the panel", async () => {
+  const track = (language, mode) => Object.assign(new EventTarget(), {
+    kind:"subtitles", language, mode, activeCues:[{text:language}]
+  });
+  const nativeTracks = [track("en", "showing")];
+  const {video, elements, page, writes} = await session({nativeTracks});
+  const originalSession = page.KoeNativeSession;
+  const push = item => {
+    nativeTracks.push(item);
+    video.textTracks.dispatchEvent(Object.assign(new Event("addtrack"), {track:item}));
+  };
+  assert.equal(elements.target.parentNode.hidden, true);
+  elements.minimize.dispatchEvent(new Event("click"));
+  const second = track("zh", "disabled");
+  push(second);
+  video.textTracks.dispatchEvent(Object.assign(new Event("addtrack"), {track:second}));
+  assert.equal(page.KoeNativeSession.show(), true);
+  assert.equal(elements.target.parentNode.hidden, false);
+  assert.equal(elements.target.options.length, 3);
+  elements.target.value = "1";
+  elements.target.dispatchEvent(new Event("change"));
+  second.activeCues = [{text:"next"}];
+  second.dispatchEvent(new Event("cuechange"));
+  assert.equal(writes.at(-1), "next");
+  const lateDefault = track("fr", "showing");
+  push(lateDefault);
+  assert.equal(page.KoeNativeSession.show(), true);
+  assert.equal(page.KoeNativeSession, originalSession);
+  assert.equal(elements.source.options.length, 3);
+  assert.equal(elements.target.value, "1");
+  assert.deepEqual(nativeTracks.map(t=>t.mode), ["hidden","hidden","hidden"]);
+  lateDefault.mode = "disabled"; // The player changed its mind after Koe hid this track.
+  page.KoeNativeSession.stop();
+  assert.deepEqual(nativeTracks.map(t=>t.mode), ["showing","disabled","disabled"]);
+  assert.equal(page.KoeNativeSession, undefined);
+});
+
+test("reopening a visible CC adapter requests native injection only when captions arrive", async () => {
+  const s = await session();
+  const tracks = [{kind:"metadata"}];
+  s.video.textTracks[Symbol.iterator] = () => tracks[Symbol.iterator]();
+  assert.equal(s.page.KoeNativeSession.show(), true);
+  tracks.push({kind:"captions"});
+  assert.equal(s.page.KoeNativeSession.show(), false);
+  s.page.KoeNativeSession.stop();
+});
 
 test("seeking suppresses late output even while the player still shows the old CC", async () => {
   const s = await session();

@@ -4,12 +4,16 @@
   "use strict";
   const {flat, readable, language} = globalThis.KoeReader;
   const block = "p,h1,h2,h3,h4,h5,h6,li,dt,dd,blockquote,figcaption,caption,td,th,summary,div,section,article,main,address,header,footer,nav,aside,body,[role=heading],[role=paragraph]";
+  const editable = [
+    "input,textarea,select,option,form,[contenteditable]:not([contenteditable=false i])",
+    "[role=textbox],[role=searchbox],.CodeMirror,.monaco-editor"
+  ].join(",");
   const excluded = [
+    editable,
     "script,style,template,noscript,svg,math,canvas,iframe,object,embed,audio,video",
-    "pre,code,kbd,samp,var,textarea,input,select,option,button,label,form",
-    "[contenteditable]:not([contenteditable=false i]),[role=textbox],[role=searchbox],[role=button],[role=menu],[role=toolbar]",
+    "pre,code,kbd,samp,var,button,label,[role=button],[role=menu],[role=toolbar]",
     "[hidden],[inert],[aria-hidden=true i],[translate=no i],.notranslate,.sr-only,.visually-hidden",
-    ".CodeMirror,.monaco-editor,.katex,mjx-container,.material-icons,.material-symbols-outlined",
+    ".katex,mjx-container,.material-icons,.material-symbols-outlined",
     "#movie_player,.ytp-caption-window-container,[data-koe-reader],[data-koe-line]"
   ].join(",");
   const navigation = "nav,aside,footer,[role=navigation],[role=contentinfo],[role=banner],body>header";
@@ -143,11 +147,54 @@
     return result;
   }
 
+  // A site can copy the rendered article when appending a paragraph. A copied
+  // line has no WeakMap entry. For translation-only text, leave an opaque end
+  // marker so a copy can be undone without storing source text in attributes.
+  const owner = "koe-" + crypto.getRandomValues(new Uint32Array(2)).join("-");
+  const markedLine = 'span[data-koe-line="' + owner + '"]';
+  const writes = new Map();
+  let serial = 0;
+
+  function recoverCopies(records) {
+    // A reader may paste the translated paragraph into an editor on this page.
+    const isCopy = line => !sources.has(line) && !line.parentElement?.closest(editable);
+    function recoverMarker(marker) {
+      const item = writes.get(marker.data);
+      if (!item || marker === item.marker || marker.parentElement?.closest(editable)) return;
+      const text = marker.previousSibling;
+      if (marker.parentElement?.localName === item.parentTag) {
+        if (text?.nodeType === 3 && text.data === item.applied) text.data = item.original;
+        // Empty Text nodes disappear in an HTML round trip.
+        else if (item.applied === "" && text?.nodeType !== 3) marker.before(item.original);
+      }
+      marker.remove();
+    }
+    for (const record of records) for (const node of record.addedNodes) {
+      if (!node.isConnected) continue;
+      if (node.nodeType === 8) { recoverMarker(node); continue; }
+      if (node.nodeType !== 1) continue;
+      if (node.matches(markedLine) && isCopy(node)) { node.remove(); continue; }
+      for (const line of node.querySelectorAll(markedLine)) if (isCopy(line)) line.remove();
+      if (!writes.size) continue;
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_COMMENT);
+      for (let marker = walker.nextNode(); marker;) {
+        const next = walker.nextNode();
+        recoverMarker(marker);
+        marker = next;
+      }
+    }
+  }
+
   function clear(unit) {
     unit.line?.remove();
     unit.line = null;
     for (const run of unit.runs) for (const item of run.nodes) {
       if (item.applied !== undefined && item.node.data === item.applied) item.node.data = item.original;
+      if (item.marker) {
+        writes.delete(item.key);
+        item.marker.remove();
+        delete item.marker;
+      }
       delete item.applied;
     }
   }
@@ -178,6 +225,12 @@
           n.original.trim()) || run.nodes[0];
         for (const item of run.nodes) {
           item.applied = item === dest ? value : "";
+          if (item.node.data === item.applied) continue;
+          item.key = owner + "-" + (++serial);
+          item.parentTag = item.node.parentElement.localName;
+          item.marker = document.createComment(item.key);
+          item.node.after(item.marker);
+          writes.set(item.key,item);
           item.node.data = item.applied;
         }
       }
@@ -188,7 +241,7 @@
       line.title = /^zh/i.test(navigator.language) ? "为保留可点击的原文链接，这一段显示双语。" :
         "This paragraph keeps the original links because the translation could not align them.";
     }
-    line.dataset.koeLine = "";
+    line.dataset.koeLine = owner;
     line.lang = to;
     line.dir = "auto";
     line.translate = false;
@@ -212,5 +265,5 @@
     sources.set(line,unit);
   }
 
-  globalThis.KoePageDOM = Object.freeze({block, excluded, roots, candidates, paragraphs, clear, show, anchorSelection});
+  globalThis.KoePageDOM = Object.freeze({block, excluded, roots, candidates, paragraphs, clear, show, anchorSelection, recoverCopies});
 })();

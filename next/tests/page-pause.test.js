@@ -37,6 +37,7 @@ async function reader(hold = a) {
     IntersectionObserver:class { constructor(fn) { intersect = fn; } observe() {} disconnect() {} },
     MutationObserver:class { constructor(fn) { mutate = fn; } observe() {} disconnect() {} takeRecords() { return []; } },
     KoePageDOM:{
+      recoverCopies() {},
       block:"p", roots:() => [first], candidates:() => [first,other].values(),
       paragraphs:el => el.texts.map(text => ({runs:[{text}]})),
       clear:unit => lines.delete(unit),

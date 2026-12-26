@@ -142,12 +142,17 @@
       for (const [key,button] of buttons) button.setAttribute("aria-pressed", String(key === mode));
       session.setMode(next);
     }
-    function update({done,failed,pending}) {
+    let reconnecting = false;
+    function update({done,failed,pending,interrupted}) {
       count = done;
       meter.textContent = pending ? done + "…" : t(String(done), done + " 段");
       meter.title = languages[from] + " → " + languages[to] + " · " +
         (t(done + " translated", "已翻译 " + done + " 段"));
-      if (failed) {
+      if (reconnecting) return;
+      if (interrupted) {
+        message(t("Translation stopped. Retry to continue without reloading the page.","本机翻译中断了。点重试继续翻译，无需刷新网页。"),
+          t("Retry","重试"), () => prepare());
+      } else if (failed) {
         message(t(failed + " blocks failed", failed + " 处翻译失败"), t("Retry","重试"), () => session.retry());
       } else if (!done && !pending && mode !== "original") {
         message(t("No translation here yet. Scroll or change the scope in Koe.","还没有译文。可向下滚动，或在 Koe 中调整翻译范围。"));
@@ -156,12 +161,13 @@
     let setupAttempt = 0, slowTimer;
     async function prepare(allowDownload = false) {
       const attempt = ++setupAttempt;
+      reconnecting = Boolean(session);
       // Some browsers expose Translator but never resolve availability().
       // A quiet download may still finish, so let the reader choose to retry.
       const watch = () => {
         clearTimeout(slowTimer);
         slowTimer = setTimeout(() => {
-          if (!active || attempt !== setupAttempt || session) return;
+          if (!active || attempt !== setupAttempt) return;
           message(t("Chrome hasn’t responded yet. You can wait or retry.","Chrome 暂时没有响应，可以继续等或重试。"),
             t("Try again","重试"), () => prepare(allowDownload));
         }, 12000);
@@ -178,7 +184,9 @@
         if (!ready || !active || attempt !== setupAttempt) return;
         message("");
         modes.hidden = edit.hidden = false;
-        session = globalThis.KoePageSession.start(options, translator, update);
+        reconnecting = false;
+        if (session) session.resume();
+        else session = globalThis.KoePageSession.start(options, translator, update);
       } catch (error) {
         if (!active || attempt !== setupAttempt) return;
         if (error.code === "confirm") {

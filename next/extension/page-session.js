@@ -7,7 +7,7 @@
     const {scope, to, from, selection} = options;
     let mode = options.mode, roots = D.roots(scope, selection), correct = text => text;
     const entries = new Map(), queue = new Set(), failures = new Set(), scans = new Map();
-    let active = true, busy = false, done = 0, scanTimer = 0, updateTimer = 0;
+    let active = true, busy = false, interrupted = false, done = 0, scanTimer = 0, updateTimer = 0;
 
     const inScope = el => el.isConnected && roots.some(root => root.contains(el));
     const rewrites = new WeakMap();
@@ -16,7 +16,8 @@
       if (updateTimer || !active) return;
       updateTimer = setTimeout(() => {
         updateTimer = 0;
-        notify({done, failed:failures.size, mode, pending:busy || queue.size > 0 || scans.size > 0});
+        notify({done, failed:failures.size, mode, interrupted,
+          pending:!interrupted && (busy || queue.size > 0 || scans.size > 0)});
       }, 45);
     }
 
@@ -105,6 +106,8 @@
     const mutations = new MutationObserver(changed);
     function changed(records) {
       if (!records.length || !active) return;
+      // Read copied markers before forgetting the disconnected source nodes.
+      D.recoverCopies(records);
       let reroot = false;
       const dirty = new Set(), changes = new Set();
       for (const record of records) {
@@ -172,7 +175,7 @@
       return queue.values().next().value;
     }
     const paused = Symbol("paused");
-    const reading = () => active && !document.hidden && mode !== "original";
+    const reading = () => active && !interrupted && !document.hidden && mode !== "original";
     async function pump() {
       if (busy || !reading()) return;
       busy = true;
@@ -202,14 +205,20 @@
               if (same) continue;
               unit.display = display;
               unit.values = values;
-              D.show(unit, mode, to, correct);
+              // Prefetch can insert a whole line above the reader. Compensate
+              // only for the shift left over after browser scroll anchoring.
+              const render = () => D.show(unit, mode, to, correct);
+              if (el.getBoundingClientRect().top < 0) preservePosition(render, true);
+              else render();
               mutations.takeRecords();
               done++;
               entry.count++;
             } catch (error) {
               if (!current()) break;
-              if (error === paused) {
-                // Retry only this unfinished unit. The translator caches completed chunks.
+              if (error?.name === "AbortError" || error?.name === "InvalidStateError") interrupted = true;
+              if (error === paused || interrupted) {
+                // Keep completed paragraphs. Restart at this unit once the
+                // page is visible or the reader reconnects the translator.
                 entry.read = false;
                 enqueue(entry);
                 break;
@@ -228,13 +237,14 @@
     // Stick to the same paragraph across consecutive switches. A previously
     // clipped paragraph can move fully into view when translations disappear.
     let pinned, scrollAt;
-    function preservePosition(render) {
+    function preservePosition(render, prefetch = false) {
       if (!entries.get(pinned)?.count || scrollY !== scrollAt) pinned = null;
-      const anchor = pinned || [...entries.values()].find(entry => {
-        if (!entry.count || !entry.near) return false;
+      let anchor = pinned;
+      if (!anchor) for (const entry of entries.values()) {
+        if (!entry.near || (!prefetch && !entry.count)) continue;
         const rect = entry.el.getBoundingClientRect();
-        return rect.top >= 0 && rect.top < innerHeight;
-      })?.el;
+        if (rect.top >= 0 && rect.top < innerHeight) { anchor = entry.el; break; }
+      }
       const top = anchor?.getBoundingClientRect().top;
       render();
       if (anchor?.isConnected) {
@@ -266,6 +276,11 @@
     return {
       setMode:next => repaint(next),
       setTerms:terms => repaint(mode, terms),
+      resume() {
+        interrupted = false;
+        update();
+        pump();
+      },
       retry() {
         sync();
         for (const entry of failures) invalidate(entry.el);
@@ -274,6 +289,7 @@
       },
       stop() {
         active = false;
+        D.recoverCopies(mutations.takeRecords());
         mutations.disconnect();
         observer.disconnect();
         document.removeEventListener("visibilitychange", pump);

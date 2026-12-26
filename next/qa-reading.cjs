@@ -119,6 +119,118 @@ async function reading(browser) {
   console.log("PASS whole sentences, original links and events, code, glossary, undo, shortcuts, mutations, cache and stop");
 }
 
+async function rebuilt(browser) {
+  // Some page scripts append to an article by serializing its existing DOM.
+  // A copied translation is neither new source text nor a site edit.
+  const prose = '<p id="intro">A <em>quiet</em> walk.</p><p id="rich">See <a href="#intro">the guide</a>.</p>';
+  const addition = '<p id="more">Later that day.</p>';
+  for (const mode of ["dual","only"]) {
+    const {page:p,start,close} = await setup(browser,
+      '<main><article>' + prose + '</article></main><input value="unrelated"><aside><span data-koe-line="site">Keep</span></aside>');
+    await start({mode});
+    await p.waitForFunction(() => KoePage.state().count === 2);
+    await p.evaluate(addition => {
+      const input = document.querySelector("input");
+      input.focus();
+      input.value = "draft";
+      input.setSelectionRange(1,3);
+      const editor = document.createElement("div");
+      editor.contentEditable = "true";
+      editor.id = "editor";
+      editor.innerHTML = document.querySelector("#intro").outerHTML;
+      document.body.append(editor);
+      window.pasted = editor.innerHTML;
+      document.querySelector("article").innerHTML += addition;
+    },addition);
+    await p.waitForFunction(() => KoePage.state().count === 3 && document.querySelector("#more").innerText.includes("译"));
+    assert.equal(await p.locator("article " + line).count(),mode === "dual" ? 3 : 0);
+    assert.equal(await p.evaluate(() => window.log.length),3);
+    await p.evaluate(() => KoePage.switchMode("original"));
+    assert.equal(await p.locator("article").innerHTML(),prose+addition);
+    await p.evaluate(mode => {
+      KoePage.switchMode(mode);
+      const article = document.querySelector("article");
+      const copy = article.cloneNode(true);
+      copy.querySelector("#more").firstChild.data = "Site edit";
+      article.replaceWith(copy);
+      KoePage.stop(); // Same task, before the mutation observer can run.
+    },mode);
+    assert.equal(await p.locator("article").innerHTML(),prose + '<p id="more">Site edit</p>');
+    assert.equal(await p.locator("aside").innerText(),"Keep");
+    assert.equal(await p.evaluate(() => document.querySelector("#editor").innerHTML === pasted),true);
+    assert.deepEqual(await p.evaluate(() => {
+      const field = document.activeElement;
+      return [field.value,field.selectionStart,field.selectionEnd];
+    }),["draft",1,3]);
+    await close();
+  }
+  console.log("PASS copied article markup, both reading modes, immediate stop, form selection and site edits");
+}
+
+async function readingPosition(browser) {
+  const html = '<style>html{overflow-anchor:none}p{margin:0;line-height:30px}</style><main>' +
+    Array.from({length:180},(_,i)=>'<p id="p'+i+'">A line of text number '+i+'.</p>').join("") + '</main>';
+  const {page:p,start,close} = await setup(browser,html);
+  const initial = await p.evaluate(() => {
+    const paragraph = document.getElementById("p90");
+    paragraph.scrollIntoView({block:"start"});
+    return paragraph.getBoundingClientRect().top;
+  });
+  await start();
+  await p.locator("#p90 " + line).waitFor();
+  await p.locator("#p89 " + line).waitFor({state:"attached"});
+  for (const mode of ["dual","original","dual","only","dual","stop"]) {
+    const top = await p.evaluate(mode => {
+      if (mode === "stop") KoePage.stop();
+      else KoePage.switchMode(mode);
+      return document.getElementById("p90").getBoundingClientRect().top;
+    },mode);
+    assert.ok(Math.abs(top - initial) <= 2, mode + " shifted by " + (top - initial));
+  }
+  await close();
+  console.log("PASS reading position across prefetch, mode changes and stop without native scroll anchoring");
+}
+
+async function reconnect(browser) {
+  const {page:p,start,click,close} = await setup(browser);
+  await p.evaluate(() => {
+    const create = Translator.create;
+    Translator.create = async () => {
+      const engine = await create();
+      const translate = engine.translate;
+      if (window.created === 1) engine.translate = text => {
+        if (window.interrupt) throw new DOMException("Translator destroyed","AbortError");
+        return translate(text);
+      };
+      return engine;
+    };
+  });
+  await start();
+  await waitForCount(p,7);
+  await p.evaluate(() => {
+    window.kept = document.querySelector("#intro [data-koe-line]");
+    window.interrupt = true;
+  });
+  await click("Add a note");
+  await p.getByText(/Translation stopped/).waitFor();
+  await click("Add a note");
+  await p.evaluate(() => { window.pack = "downloadable"; });
+  await click("Retry");
+  await p.getByRole("button",{name:"Start translation"}).waitFor();
+  assert.equal(await p.evaluate(() => window.created),1);
+  assert.equal(await p.locator(line).count(),7);
+  await click("Start translation");
+  await waitForCount(p,9);
+  assert.ok(await p.evaluate(() => kept === document.querySelector("#intro [data-koe-line]")));
+  assert.equal(await p.evaluate(() => window.created),2);
+  assert.equal(await p.evaluate(() => window.log.length),8);
+  await click("Restore page and stop");
+  assert.equal(await p.locator(line).count(),0);
+  assert.equal(await p.locator("#notes p").count(),2);
+  await close();
+  console.log("PASS interrupted model, explicit pack consent and resume without reloading completed paragraphs");
+}
+
 async function races(browser) {
   const {page:p,start,click,close} = await setup(browser,"<main><p>First sentence</p></main>");
   await p.evaluate(() => { window.hold = "First sentence"; });
@@ -382,6 +494,6 @@ async function preview(browser) {
 (async () => {
   const browser = await chromium.launch({headless:true, executablePath:process.env.CHROME_TEST || chromium.executablePath()});
   try {
-    for (const check of [reading,races,scopeAndDownload,slowCheck,longPage,inline,links,preview]) await check(browser);
+    for (const check of [reading,rebuilt,readingPosition,reconnect,races,scopeAndDownload,slowCheck,longPage,inline,links,preview]) await check(browser);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
