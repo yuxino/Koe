@@ -1,13 +1,29 @@
 <div align="center">
   <img src="./assets/koe-avatar.png" alt="Koe" width="128">
   <h1>Koe</h1>
-  <p>浏览器视频字幕扩展，在 Mac 上用 Whisper 识别语音。</p>
-  <p><a href="https://koe.yuxino.cn">官网</a> · <a href="README.md">English</a></p>
+  <p>读外文网页、看视频，原文和译文一起看。</p>
+  <p><a href="https://koe.yuxino.cn/">官网</a> · <a href="README.md">English</a></p>
 </div>
 
-Koe 为 Chromium 浏览器中播放的视频生成字幕。需要时手动开启识别，也可以把字幕翻译成简体中文。视频画面只显示字幕；开关、提示和错误都留在弹窗或侧边栏。
+- **翻译网页或视频已有的字幕**，用 [Koe Beta 0.2.4](https://github.com/yuxino/Koe/releases/tag/v0.2.4-beta)。这款桌面 Chrome 扩展会保留原文，免费，无需 API 密钥。
+- **视频没有字幕**，用 [Mac 稳定版 1.9.6](https://github.com/yuxino/Koe/releases/tag/v1.9.6)。它用 Whisper 在 Mac 上识别语音，生成字幕。
 
-## 工作方式
+## Chrome 扩展 · Beta 0.2.4
+
+免安装[试读一篇双语短文](https://koe.yuxino.cn/reading.html)，或[试试双语字幕](https://koe.yuxino.cn/captions.html)。短文用预写译文，无声短片自带两条字幕。要试浏览器的翻译效果，在试读页点「用 Chrome 本机翻译」。
+
+**手动安装和更新**。先停用旧版 Koe Beta，Mac 稳定版和 Helper 可以保留。将 [Koe-Beta-0.2.4.zip](https://github.com/yuxino/Koe/releases/download/v0.2.4-beta/Koe-Beta-0.2.4.zip) 解压到新文件夹。在桌面 Chrome 打开 `chrome://extensions`，开启「开发者模式」，点「加载已解压的扩展程序」，选择含 `manifest.json` 的目录。Beta 不会自动更新或迁移设置。
+
+- **读网页** — 打开 Koe Beta →「网页翻译」→「翻译网页」，译文就在原段落下方。只想翻一段，选中几个字再点「翻译选中段落」。按 **Alt + J** 隐藏或恢复译文。暂不支持 PDF、图片和内嵌网页。
+- **看视频** — 先开原字幕，再选「视频字幕」→「在当前页打开字幕」。可以选第二条已有字幕，也可以翻译第一条。按 **Alt + L**（Mac 用 **⌥ L**）切换原文和双语。YouTube 支持仍在试验中，需手动打开 CC，换视频后请重新打开 Koe。
+
+本机翻译需要 Chrome 支持所选语言，首次使用可能需要联网下载语言包。部分 Linux 环境无法启动翻译，仍可对照视频自带的两条字幕。Beta 不会改用云端翻译，不识别语音，也不录制或上传音频。网页脚本可以读取显示在页面上的译文。
+
+## Mac 稳定版 · 1.9.6
+
+在 Chromium 浏览器里播放视频时，可以用这个版本从声音生成字幕。默认由 Whisper 在 Mac 上识别语音。本机翻译成简体中文需要 macOS 26 或更高版本和相应的 Apple 语言包。
+
+### 工作方式
 
 - **默认关闭** — 播放视频、切换页面、保存设置或打开 Koe 都不会启动字幕。只有通过 Koe 控件或右键菜单明确执行开启操作才会启动会话；开启后会跟随视频切换，直到你停止。**Alt+K** 只打开控制器。
 - **本地精准（默认）** — Koe Helper 在 Mac 上运行 Whisper `large-v3`。兼容的公开 HLS 直接按媒体时间线处理；没有可用 HLS 来源时，可回退到本地标签页音频识别。
@@ -16,11 +32,11 @@ Koe 为 Chromium 浏览器中播放的视频生成字幕。需要时手动开启
 - **字幕跟随播放** — 拖动进度、切换视频或进入全屏时，字幕也会更新；状态与错误不会显示在视频画面上。
 - **一次为一个标签页生成字幕** — 工具栏显示全局状态，侧边栏保留近期确认字幕和诊断信息；停止后结束标签页音频采集。
 
-## 安装
+### 安装
 
 当前轻量安装支持 **Apple Silicon Mac、macOS 15 或更高版本**；安装器适配并测试过的浏览器是 [ego-lite](https://www.egolite.ai/download)。Intel Mac 暂不支持。
 
-1. 从 [Koe 最新版本](https://github.com/yuxino/koe/releases/latest) 下载 `Koe-*-macOS-arm64.zip`，并完整解压。
+1. 下载并完整解压 [Koe-1.9.6-macOS-arm64.zip](https://github.com/yuxino/Koe/releases/download/v1.9.6/Koe-1.9.6-macOS-arm64.zip)。
 2. 双击解压目录中的 `Install Koe.command`。如果 macOS 阻止直接打开，请按住 Control 点击文件，选择**打开**并确认一次。
 3. 安装器会把扩展复制到固定的应用支持目录并打开 ego-lite；Koe 会自动出现，无需进入扩展页，也无需在重开浏览器后反复导入。
 
@@ -32,11 +48,11 @@ Koe 为 Chromium 浏览器中播放的视频生成字幕。需要时手动开启
 
 > 从 1.8.3 或更早版本升级：请移除旧 Koe、运行安装器，并重新填写旧扩展保存的 DashScope API Key。若此前手动加载过 1.9.0–1.9.4，请重新运行安装器并重启 ego-lite 一次；若旧的手动加载项仍在，请将其移除。之后更新只需重新运行安装器。
 
-## Koe Helper
+### Koe Helper
 
 只有本地精准模式需要 Koe Helper。下载中包含两套 Apple Silicon 预编译 Helper：macOS 15–25 使用兼容版，本地识别可用但只显示原文；macOS 26+ 使用翻译版，安装所需 Apple 语言包后可做本机翻译。`Install Koe.command` 会自动选择、校验、安装并注册正确版本。
 
-当前下载包属于开发预览：Koe Helper 尚未使用 Developer ID 签名或完成 Apple 公证，扩展界面目前只有简体中文。安装器只会为通过完整性与签名结构校验的 Helper 复制件移除下载隔离标记。
+安装包里的 Koe Helper 仍是开发预览版，尚未使用 Developer ID 签名或完成 Apple 公证。Mac 扩展界面目前只有简体中文。安装器只会为通过完整性与签名结构校验的 Helper 复制件移除下载隔离标记。
 
 安装器也会写入 Google Chrome 的兼容注册，但自动恢复只针对 ego-lite。Chrome 仍需在 `chrome://extensions` 手动加载 `~/Library/Application Support/Koe/Extension`。
 
@@ -51,7 +67,7 @@ scripts/update-helper-payload.sh all
 
 媒体直读支持公开、未加密、非 byte-range 的 HLS VOD，以及 MPEG-TS AAC 或 CMAF/fMP4 分片。Koe 不绕过 DRM，也不读取浏览器 Cookie 或 Authorization；浏览器内部页面无法采集。没有可用 HLS 直读来源的页面可以尝试本地标签页音频回退。准确边界见 [Koe Helper 文档](helper/README_ZH.md)。
 
-## 隐私
+### 隐私
 
 - **权限：**Koe 使用的浏览器权限包括所有网站访问、页面脚本、标签页音频采集、本地存储、Native Messaging、侧边栏和网络规则，用于发现媒体、显示字幕、保存设置、连接 Koe Helper 和为 DashScope 请求鉴权。只有明确执行开启操作后才会开始音频识别。
 - **本地精准：**识别留在 Mac，不会发送给 DashScope。Koe 可能下载 Whisper 模型，并从原媒体服务器读取所需分片；Apple 语言包需用户另行在系统设置中安装。
@@ -60,7 +76,9 @@ scripts/update-helper-payload.sh all
 
 ## 开发
 
-扩展是无需构建的 Manifest V3 JavaScript；修改后在 `chrome://extensions` 重新加载。可选 Helper 是 `helper/` 下的 Swift Package。
+[Beta 源码](https://github.com/yuxino/Koe/tree/v0.2.4-beta/next)单独维护。以下步骤适用于 `main` 分支的 Mac 版。
+
+扩展使用 Manifest V3，无需构建。修改后在 `chrome://extensions` 重新加载。可选 Helper 是 `helper/` 下的 Swift Package。
 
 ```sh
 for test_file in test/*.test.js; do node "$test_file" || exit 1; done
