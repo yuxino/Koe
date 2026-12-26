@@ -1,0 +1,275 @@
+(() => {
+  "use strict";
+  const D = globalThis.KoePageDOM;
+  const {translateParagraph, flat, glossary} = globalThis.KoeReader;
+
+  function start(options, translator, notify) {
+    const {scope, to, from} = options;
+    let mode = options.mode, roots = D.roots(scope), correct = text => text;
+    const entries = new Map(), queue = new Set(), failures = new Set(), scans = new Map();
+    let active = true, busy = false, done = 0, scanTimer = 0, updateTimer = 0;
+
+    const inScope = el => el.isConnected && roots.some(root => root.contains(el));
+    const rewrites = new WeakMap();
+
+    function update() {
+      if (updateTimer || !active) return;
+      updateTimer = setTimeout(() => {
+        updateTimer = 0;
+        notify({done, failed:failures.size, mode, pending:busy || queue.size > 0 || scans.size > 0});
+      }, 45);
+    }
+
+    function clear(entry) {
+      queue.delete(entry);
+      failures.delete(entry);
+      done -= entry.count;
+      for (const unit of entry.units) D.clear(unit);
+      entry.units = [];
+      entry.count = 0;
+      entry.revision++;
+      entry.read = false;
+    }
+
+    function forget(el) {
+      const entry = entries.get(el);
+      if (!entry) return;
+      clear(entry);
+      observer.unobserve(el);
+      entries.delete(el);
+    }
+
+    function enqueue(entry) {
+      if (!entry.read && entry.near) queue.add(entry);
+    }
+
+    const observer = new IntersectionObserver(records => {
+      for (const {target, isIntersecting, boundingClientRect:r} of records) {
+        const entry = entries.get(target);
+        if (!entry) continue;
+        entry.near = isIntersecting && r.width > 0 && r.height > 0;
+        if (entry.near) enqueue(entry);
+        else queue.delete(entry);
+      }
+      pump();
+    }, {rootMargin:"360px 0px"});
+
+    function track(el) {
+      if (entries.has(el) || !inScope(el)) return;
+      const entry = {el, count:0, units:[], revision:0, read:false, near:false};
+      entries.set(el, entry);
+      observer.observe(el);
+    }
+
+    function scan(root) {
+      if (!root || !inScope(root)) return;
+      if (!scans.has(root)) scans.set(root, D.candidates(root, scope));
+      if (!scanTimer) scanTimer = setTimeout(walk, 0);
+    }
+    function walk() {
+      scanTimer = 0;
+      const deadline = performance.now() + 6;
+      for (const [root, iterator] of scans) {
+        if (root.isConnected) {
+          while (true) {
+            const step = iterator.next();
+            if (step.done) break;
+            if (step.value) track(step.value);
+            if (performance.now() >= deadline) {
+              scanTimer = setTimeout(walk, 0);
+              return;
+            }
+          }
+        }
+        scans.delete(root);
+      }
+      update();
+    }
+
+    function invalidate(el) {
+      const entry = entries.get(el);
+      if (entry) {
+        clear(entry);
+        if (!inScope(el)) forget(el);
+        else enqueue(entry);
+      } else if (inScope(el)) {
+        // A previously empty block just got its first text node.
+        const iterator = D.candidates(el, scope);
+        if (iterator.next().value === el) track(el);
+      }
+    }
+
+    // The observer stays on the document across body swaps. Mutations during
+    // our synchronous writes are discarded only after processing the site's.
+    const mutations = new MutationObserver(changed);
+    function changed(records) {
+      if (!records.length || !active) return;
+      let reroot = false;
+      const dirty = new Set(), changes = new Set();
+      for (const record of records) {
+        // Don't retraverse a whole application for animations or styling.
+        if (record.attributeName === "class") {
+          const blocked = /(?:^|\s)(?:notranslate|sr-only|visually-hidden)(?:\s|$)/;
+          if (blocked.test(record.oldValue || "") === blocked.test(record.target.getAttribute("class") || "")) continue;
+        }
+        const node = record.target.nodeType === 3 ? record.target.parentElement : record.target;
+        if (!node || node.closest("[data-koe-reader]")) continue;
+        const parent = node.closest(D.block);
+        if (parent) {
+          // Don't fight a framework that repeatedly strips foreign nodes.
+          const stripped = record.type === "childList" && !record.addedNodes.length &&
+            [...record.removedNodes].every(n => n.nodeType === 1 && n.hasAttribute("data-koe-line"));
+          if (stripped && rewrites.has(parent)) {
+            forget(parent);
+            continue;
+          }
+          if (stripped) rewrites.set(parent,true);
+          else rewrites.delete(parent);
+          dirty.add(parent);
+        }
+        if (record.type === "attributes") {
+          if (node.matches(D.block)) dirty.add(node);
+          for (const el of node.querySelectorAll(D.block)) if (entries.has(el)) dirty.add(el);
+          changes.add(node);
+        }
+        for (const removed of record.removedNodes) {
+          if (removed.nodeType !== 1) continue;
+          if (roots.some(root => removed.contains(root))) reroot = true;
+          forget(removed);
+          for (const el of removed.querySelectorAll(D.block)) forget(el);
+        }
+        for (const added of record.addedNodes) {
+          if (added.nodeType !== 1) continue;
+          if (added.localName === "body" || (scope === "article" &&
+              !roots.some(root => root !== document.body && root.contains(added)) &&
+              (added.matches("main,article,[role=main]") || added.querySelector("main,article,[role=main]")))) reroot = true;
+          changes.add(added);
+        }
+      }
+      if (!reroot && !dirty.size && !changes.size) return;
+      if (reroot && document.body) {
+        roots = D.roots(scope);
+        for (const el of entries.keys()) if (!inScope(el)) forget(el);
+        roots.forEach(scan);
+      }
+      dirty.forEach(invalidate);
+      mutations.takeRecords();
+      for (const el of changes) scan(el);
+
+      update();
+      pump();
+    }
+    const sync = () => changed(mutations.takeRecords());
+
+    // A single worker shares the bounded per-session cache. Select a visible
+    // paragraph before prefetching; a scroll can discard the whole old queue.
+    function take() {
+      for (const entry of queue) {
+        const r = entry.el.getBoundingClientRect();
+        if (r.bottom > 0 && r.top < innerHeight) return entry;
+      }
+      return queue.values().next().value;
+    }
+    async function pump() {
+      if (busy || !active || document.hidden || mode === "original") return;
+      busy = true;
+      update();
+      try {
+        while (active && !document.hidden && mode !== "original" && queue.size) {
+          const entry = take();
+          queue.delete(entry);
+          const {el, revision} = entry;
+          if (!inScope(el)) { forget(el); continue; }
+          const current = () => active && revision === entry.revision && inScope(el);
+          entry.read = true;
+          entry.units = D.paragraphs(el, options);
+          for (const unit of entry.units) {
+            try {
+              const {display, values} = await translateParagraph(unit.runs, from, source => {
+                if (!current()) throw new Error("stale");
+                return translator.translate(source);
+              });
+              sync();
+              if (!current()) break;
+              const same = values.every((value, i) => flat(value) === flat(display[i].text));
+              if (same) continue;
+              unit.display = display;
+              unit.values = values;
+              D.show(unit, mode, to, correct);
+              mutations.takeRecords();
+              done++;
+              entry.count++;
+            } catch {
+              if (current()) failures.add(entry);
+            }
+            update();
+          }
+        }
+      } finally {
+        busy = false;
+        update();
+      }
+    }
+
+    // Stick to the same paragraph across consecutive switches. A previously
+    // clipped paragraph can move fully into view when translations disappear.
+    let pinned, scrollAt;
+    function preservePosition(render) {
+      if (!entries.get(pinned)?.count || scrollY !== scrollAt) pinned = null;
+      const anchor = pinned || [...entries.values()].find(entry => {
+        if (!entry.count || !entry.near) return false;
+        const rect = entry.el.getBoundingClientRect();
+        return rect.top >= 0 && rect.top < innerHeight;
+      })?.el;
+      const top = anchor?.getBoundingClientRect().top;
+      render();
+      if (anchor?.isConnected) {
+        const delta = anchor.getBoundingClientRect().top - top;
+        if (delta) scrollBy({top:delta, behavior:"instant"});
+        pinned = anchor;
+        scrollAt = scrollY;
+      }
+    }
+
+    function repaint(next, terms) {
+      if (!active || !["dual","only","original"].includes(next) || (next === mode && !terms)) return;
+      if (terms) correct = glossary(terms);
+      sync();
+      mode = next;
+      preservePosition(() => {
+        for (const entry of entries.values()) for (const unit of entry.units) D.show(unit, mode, to, correct);
+      });
+      mutations.takeRecords();
+      update();
+      pump();
+    }
+
+    mutations.observe(document.documentElement, {subtree:true, childList:true, characterData:true,
+      attributes:true, attributeOldValue:true, attributeFilter:["class","hidden","open","aria-hidden","translate","inert","contenteditable","lang"]});
+    roots.forEach(scan);
+    document.addEventListener("visibilitychange", pump);
+    update();
+    return {
+      setMode:next => repaint(next),
+      setTerms:terms => repaint(mode, terms),
+      retry() {
+        sync();
+        for (const entry of failures) invalidate(entry.el);
+        mutations.takeRecords();
+        pump();
+      },
+      stop() {
+        active = false;
+        mutations.disconnect();
+        observer.disconnect();
+        document.removeEventListener("visibilitychange", pump);
+        clearTimeout(updateTimer);
+        clearTimeout(scanTimer);
+        preservePosition(() => { for (const entry of entries.values()) clear(entry); });
+        entries.clear();
+        scans.clear();
+      }
+    };
+  }
+  globalThis.KoePageSession = Object.freeze({start});
+})();

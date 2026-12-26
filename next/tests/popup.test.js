@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const script = fs.readFileSync(require.resolve("../extension/popup.js"), "utf8");
 const markup = fs.readFileSync(require.resolve("../extension/popup.html"), "utf8");
 
-function popup({tabs = [{id: 42}], run = () => {}, language = "en-US"} = {}) {
+function popup({tabs = [{id: 42}], run = () => {}, language = "en-US", info} = {}) {
   const elements = {};
   const document = {
     documentElement: {lang: "en"},
@@ -16,7 +16,7 @@ function popup({tabs = [{id: 42}], run = () => {}, language = "en-US"} = {}) {
     },
     querySelector(selector) {
       return elements[selector] ??= {
-        disabled: false,
+        disabled: false, add() {}, setAttribute(key,value) { this[key] = value; },
         addEventListener(event, callback) { this[event] = callback; }
       };
     }
@@ -30,10 +30,16 @@ function popup({tabs = [{id: 42}], run = () => {}, language = "en-US"} = {}) {
       assert.equal(options.currentWindow, true);
       return tabs;
     }},
-    scripting: {executeScript: async options => [{result: await run(options)}]}
+    scripting: {executeScript: async options => [{result: options.func?.toString().includes("document.documentElement.lang") ? info : await run(options)}]}
   };
-  vm.runInNewContext(script, {document, chrome, navigator: {language}});
-  return {start: elements["#start"], stop: elements["#stop"], status: elements["#status"], lang: document.documentElement.lang};
+  const saved = new Map();
+  document.querySelector("#scope").value = "article";
+  document.querySelector("#mode").value = "dual";
+  vm.runInNewContext(script, {document, chrome, navigator: {language}, window:{close(){}},
+    Option:class {}, KoeReader:require("../extension/reader.js"),
+    localStorage:{getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value)}});
+
+  return {elements, saved, start: elements["#start"], stop: elements["#stop"], status: elements["#status"], lang: document.documentElement.lang};
 }
 
 test("open targets just the active tab and blocks stop until injection completes", async () => {
@@ -106,4 +112,47 @@ test("Chinese browser locales get localized instructions, actions and feedback",
   const fallback = popup({language: "ja-JP"});
   assert.equal(fallback.lang, "en");
   assert.equal(fallback.start.textContent, "Open subtitles on this tab");
+});
+
+test("selected paragraphs default to the detected language and use only the active tab", async () => {
+  const files = [], args = [];
+  const {elements, saved} = popup({language:"zh-CN", info:{lang:"ja-JP", selection:true}, run: options => {
+    assert.equal(options.target.tabId, 42);
+    assert.equal(options.target.allFrames, undefined);
+    if (options.files) files.push(...options.files);
+    if (options.args) args.push(...options.args);
+    return {ok:true};
+  }});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(elements["#from"].value,"ja");
+  assert.equal(elements["#to"].value,"zh");
+  assert.equal(elements["#scope"].value,"selection");
+  await elements["#translate"].click();
+  assert.deepEqual(files,["core.js","reader.js","page-dom.js","page-session.js","page.js"]);
+  assert.deepEqual({...args[0]}, {from:"ja",to:"zh",mode:"dual",scope:"selection"});
+  assert.deepEqual([...saved], [["target","zh"],["mode","dual"]]);
+});
+
+test("restoring the page leaves captions alone; stop all disposes both", async () => {
+  const stopped = [];
+  const tab = {KoeNativeSession:{stop(){stopped.push("cc")}},KoePage:{stop(){stopped.push("web")}}};
+  const {elements, stop} = popup({run: ({func}) => vm.runInNewContext('(' + func + ')()',tab)});
+  await elements["#restore"].click();
+  assert.deepEqual(stopped,["web"]);
+  await stop.click();
+  assert.deepEqual(stopped,["web","cc","web"]);
+});
+
+test("changing reading mode reuses an existing session and keeps the model warm", async () => {
+  const changes = [];
+  const tab = {KoePage:{switchMode(mode){changes.push(mode)},show(){changes.push("show")}}};
+  const {elements} = popup({
+    info:{page:{from:"de",to:"en",mode:"dual",ready:true,scope:"page",count:42}},
+    run: ({func,args}) => vm.runInNewContext('(' + func + ')(...args)', {...tab,args})
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  elements["#mode"].value = "only";
+  elements["#mode"].change();
+  await elements["#translate"].click();
+  assert.deepEqual(changes,["only","show"]);
 });

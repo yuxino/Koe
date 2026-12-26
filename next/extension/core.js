@@ -139,10 +139,10 @@
         const job=Promise.resolve().then(async()=>{
           try {
             const result=await activeEngine.translate(text);
-            if (current !== epoch) return "";
-            cache.set(text, String(result));
+            if (current !== epoch || typeof result !== "string" || !result.trim()) return "";
+            cache.set(text, result);
             while (cache.size > maxEntries) cache.delete(cache.keys().next().value);
-            return String(result);
+            return result;
           } finally { if (current === epoch) pending.delete(text); }
         });
         pending.set(text,job); return job;

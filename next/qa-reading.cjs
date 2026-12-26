@@ -1,0 +1,294 @@
+// Run the shipped reading scripts against real layout and input events. Only the
+// local model and shadow visibility are test doubles. No remote pages or packs.
+const {chromium} = require(process.env.PLAYWRIGHT_PATH || "playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const fixture = fs.readFileSync(path.join(__dirname, "fixture/reading.html"), "utf8");
+const scripts = ["core","reader","page-dom","page-session","page"];
+const options = {from:"en", to:"zh", mode:"dual", scope:"article"};
+const line = "[data-koe-line]";
+const waitForCount = (page, n) => page.waitForFunction(n => document.querySelectorAll("[data-koe-line]").length === n, n);
+
+async function setup(browser, html = fixture, locale = "en-US", width = 1000) {
+  const page = await browser.newPage({locale, viewport:{width,height:1080},colorScheme:width < 400 ? "dark" : "light"});
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route("**/*", route => route.request().url() === "https://koe.test/"
+    ? route.fulfill({contentType:"text/html; charset=utf-8", body:html}) : route.abort());
+  await page.goto("https://koe.test/");
+  await page.evaluate(() => {
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function(init) {
+      return attach.call(this,this.hasAttribute("data-koe-reader") ? {mode:"open"} : init);
+    };
+    window.log = [];
+    window.created = 0;
+    window.destroyed = 0;
+    window.pack = "available";
+    window.Translator = {
+      availability:async () => window.pack,
+      create:async () => {
+        window.created++;
+        return {
+          translate:async text => {
+            window.log.push(text);
+            if (window.hold === text) await new Promise(resolve => { window.finish = resolve; });
+            if (window.fail && text.startsWith(window.fail)) throw Error("test");
+            return "译 " + text.replace("field guide","字段指南");
+          },
+          destroy:() => window.destroyed++
+        };
+      }
+    };
+  });
+  for (const name of scripts) await page.addScriptTag({path:path.join(__dirname,"extension",name + ".js")});
+  return {
+    page,
+    start: config => page.evaluate(value => KoeStartPage(value),{...options,...config}),
+    click: name => page.getByRole("button",{name,exact:true}).click(),
+    close:async () => { assert.deepEqual(errors,[]); await page.close(); }
+  };
+}
+
+async function reading(browser) {
+  const {page:p,start,click,close} = await setup(browser);
+  const initial = await p.locator("article").innerHTML();
+  await p.evaluate(() => {
+    window.originalLink = document.querySelector("#rich a");
+    originalLink.addEventListener("click", e => { e.preventDefault(); window.followed = true; });
+  });
+  assert.ok((await start()).ok);
+  await waitForCount(p,7);
+  const inputs = await p.evaluate(() => window.log);
+  assert.equal(inputs.length,7);
+  assert.ok(inputs.includes("Once you open the window, listen for the first bird."));
+  assert.doesNotMatch(inputs.join(" "),/Ctrl|Field notes|My own draft|must stay|中文/);
+  assert.match(await p.locator("#rich " + line).innerText(),/字段指南.+Ctrl \+ F/);
+  await click("Terms");
+  await p.getByLabel("Translated word").fill("字段指南");
+  await p.keyboard.press("Alt+j");
+  assert.equal(await p.locator(line).count(),7);
+  await p.getByLabel("Replace with").fill("观鸟图鉴");
+  await click("Apply");
+  if (process.env.KOE_SCREENSHOTS) await p.screenshot({path:"dist/terms.png"});
+  await click("Translation");
+  assert.equal(await p.locator("#rich a").innerText(),"观鸟图鉴");
+  await p.locator("#rich a").click();
+  assert.ok(await p.evaluate(() => window.followed && window.originalLink === document.querySelector("#rich a")));
+  assert.equal(await p.locator("#rich code").innerText(),"Ctrl + F");
+  await p.keyboard.press("Alt+j");
+  assert.equal(await p.locator("article").innerHTML(),initial);
+  await p.keyboard.press("Alt+j");
+  assert.equal(await p.locator("#rich a").innerText(),"观鸟图鉴");
+  await p.locator(".terms button").click();
+  assert.equal(await p.locator("#rich a").innerText(),"字段指南");
+  await click("Both");
+  assert.equal(await p.evaluate(() => window.log.length),7);
+  await click("Terms");
+  await click("Change the observation");
+  await click("Add a note");
+  await click("Add a note");
+  await waitForCount(p,9);
+  assert.match(await p.locator("#live " + line).innerText(),/flown away/);
+  assert.equal(await p.evaluate(() => window.log.length),9);
+  await p.locator(".logo").click();
+  await p.locator(".reopen").click();
+  await click("Restore page and stop");
+  assert.equal(await p.locator(line).count(),0);
+  assert.equal(await p.locator("#live").innerText(),"The bird has flown away.");
+  assert.equal(await p.locator("#notes p").count(),2);
+  assert.equal(await p.evaluate(() => window.destroyed),1);
+  await close();
+  console.log("PASS whole sentences, original links and events, code, glossary, undo, shortcuts, mutations, cache and stop");
+}
+
+async function races(browser) {
+  const {page:p,start,click,close} = await setup(browser,"<main><p>First sentence</p></main>");
+  await p.evaluate(() => { window.hold = "First sentence"; });
+  await start();
+  await p.waitForFunction(() => Boolean(window.finish));
+  await p.evaluate(() => {
+    document.querySelector("p").firstChild.data = "Second sentence";
+    window.finish();
+  });
+  await waitForCount(p,1);
+  assert.equal(await p.locator(line).innerText(),"译 Second sentence");
+  await click("Translation");
+  await p.evaluate(() => {
+    document.querySelector("p").firstChild.data = "Site update";
+    KoePage.stop();
+  });
+  assert.equal(await p.locator("p").innerText(),"Site update");
+  await p.evaluate(() => { window.hold = "Site update"; window.finish = null; });
+  await start();
+  await p.waitForFunction(() => Boolean(window.finish));
+  await p.evaluate(() => { KoePage.stop(); window.finish(); });
+  await start({mode:"only"});
+  await p.evaluate(() => { window.finish(); window.hold = null; });
+  await p.waitForFunction(() => document.querySelector("p").textContent === "译 Site update");
+  await p.evaluate(() => {
+    const body = document.createElement("body");
+    const paragraph = document.createElement("p");
+    paragraph.textContent = "New document";
+    body.append(paragraph);
+    document.body.replaceWith(body);
+  });
+  await p.waitForFunction(() => document.querySelector("p").textContent === "译 New document");
+  await click("Restore page and stop");
+  assert.equal(await p.locator("p").innerText(),"New document");
+  await close();
+  console.log("PASS late results, stop during work, concurrent page edits and body replacement");
+}
+
+async function scopeAndDownload(browser) {
+  const {page:p,start,click,close} = await setup(browser,fixture,"zh-CN",360);
+  assert.equal((await start({scope:"selection"})).ok,false);
+  await p.evaluate(() => {
+    window.pack = "downloadable";
+    const text = document.querySelector("#intro em").firstChild;
+    getSelection().setBaseAndExtent(text,0,text,text.length);
+  });
+  await start({scope:"selection"});
+  await p.getByRole("button",{name:"下载并翻译"}).waitFor();
+  assert.equal(await p.evaluate(() => window.created),0);
+  await click("下载并翻译");
+  await waitForCount(p,1);
+  assert.equal(await p.locator("#intro " + line).count(),1);
+  assert.equal(await p.evaluate(() => window.log.length),1);
+  await click("译词");
+  if (process.env.KOE_SCREENSHOTS) await p.screenshot({path:"dist/narrow.png"});
+  assert.ok(await p.locator(".editor").evaluate(el => el.getBoundingClientRect().right <= innerWidth && el.getBoundingClientRect().left >= 0));
+  await p.keyboard.press("Escape");
+  await click("恢复网页并停止翻译");
+  await p.evaluate(() => { window.pack = "available"; window.fail = "Field notes"; });
+  await start({scope:"page"});
+  await p.getByRole("button",{name:"重试"}).waitFor();
+  await p.evaluate(() => { window.fail = null; });
+  await click("重试");
+  await p.locator("nav " + line).first().waitFor();
+  await click("恢复网页并停止翻译");
+  await p.evaluate(() => { window.Translator = undefined; });
+  await start();
+  await p.getByText(/请在支持本地翻译/).waitFor();
+  assert.equal(await p.locator(line).count(),0);
+  await close();
+  console.log("PASS explicit pack consent, selected paragraph, full page, retry, unavailable API, narrow dark layout");
+}
+
+async function longPage(browser) {
+  const body = '<main><p hidden>private</p><div contenteditable="true"><p>private</p></div>' +
+    '<form><p>private</p></form><p aria-hidden="true">private</p><pre>private</pre>' +
+    '<p class="notranslate">private</p><p style="display:none">private</p>' +
+    '<h2 style="position:absolute;clip:rect(0,0,0,0);overflow:hidden;width:1px;height:1px">private title</h2>' +
+    '<div id="later" hidden><p>Revealed paragraph</p></div>' +
+    Array.from({length:600},(_,i)=>'<p style="margin:24px 0">A paragraph with number ' + i + '</p>').join("") + "</main>";
+  const {page:p,start,click,close} = await setup(browser,body);
+  const html = await p.locator("main").innerHTML();
+  await start();
+  await p.locator(line).first().waitFor();
+  await p.evaluate(() => { document.querySelector("#later").hidden = false; });
+  await p.locator("#later " + line).waitFor();
+  await p.evaluate(() => document.querySelectorAll("main > p")[300].scrollIntoView({behavior:"instant"}));
+  await p.waitForFunction(() => log.some(t => t.includes("number 300")));
+  const log = await p.evaluate(() => window.log);
+  assert.ok(log.length < 120);
+  assert.ok(!log.some(t => t.includes("private") || t.endsWith("599")));
+  await click("Translation");
+  await click("Original");
+  await p.evaluate(() => { document.querySelector("#later").hidden = true; });
+  await click("Restore page and stop");
+  assert.equal(await p.locator("main").innerHTML(),html);
+  await close();
+  console.log("PASS long page, viewport priority, hidden and editable text, reveal and exact restoration");
+}
+
+async function inline(browser) {
+  const {page:p,start,click,close} = await setup(browser,
+    '<main><p>Use <span translate="no">Koe</span> for <a href="#guide">reading</a> today.</p></main>');
+  const html = await p.locator("main").innerHTML();
+  await start();
+  await waitForCount(p,1);
+  assert.equal(await p.locator(line).innerText(),"译 Use Koe for reading today.");
+  assert.deepEqual(await p.evaluate(() => window.log),["Use [1] for [2]reading[3] today."]);
+  await click("Translation");
+  assert.equal(await p.locator("span[translate=no]").innerText(),"Koe");
+  await click("Restore page and stop");
+  assert.equal(await p.locator("main").innerHTML(),html);
+  await close();
+  console.log("PASS inline opt-out remains in place without sending its text to the model");
+}
+
+async function links(browser) {
+  const {page:p,start,click,close} = await setup(browser,
+    '<main><p>File listing</p><article><h1>Article</h1><p id="lang"><a href="#en">Website</a> · <a href="#zh">简体中文</a></p>' +
+    '<p id="long">Listen to <a href="#birds">the song</a> of the <a href="#bird">bird</a>.</p><p>Next paragraph</p></article></main>');
+  const html = await p.locator("main").innerHTML();
+  await p.evaluate(() => {
+    Translator.create = async () => ({translate:async text => {
+      window.log.push(text);
+      if (text.startsWith("Listen")) return "听听鸟儿的歌声。";
+      return text.replace("Website","网站").replace("Article","文章").replace("Next paragraph","下一段");
+    }});
+  });
+  await start({mode:"only"});
+  await p.locator("#long " + line).waitFor();
+  assert.equal(await p.locator("#long "+line).innerText(),"听听鸟儿的歌声。");
+  assert.equal(await p.locator("#long a").first().innerText(),"the song");
+  assert.equal(await p.locator("#lang").innerText(),"网站 · 简体中文");
+  const sent = await p.evaluate(() => window.log);
+  assert.ok(sent.includes("Listen to the song of the bird."));
+  assert.ok(!sent.some(s=>s === "of the" || s.includes("简体中文") || s.includes("File listing")));
+  await click("Both");
+  await click("Restore page and stop");
+  assert.equal(await p.locator("main").innerHTML(),html);
+  await close();
+  console.log("PASS article focus, existing localized links and coherent retry after a model drops markers");
+}
+
+async function preview(browser) {
+  const {execFileSync} = require("node:child_process");
+  const {pathToFileURL} = require("node:url");
+  const file = execFileSync(process.execPath,["scripts/build-reader-demo.cjs"],{encoding:"utf8"}).trim();
+  const source = fs.readFileSync(file,"utf8");
+  for (const name of scripts) assert.ok(source.includes(fs.readFileSync("extension/"+name+".js","utf8")));
+  assert.doesNotMatch(source,/\b(?:fetch|XMLHttpRequest|WebSocket)\s*\(/);
+  for (const [locale,width] of [["zh-CN",390],["en-US",1080]]) {
+    const page = await browser.newPage({locale,viewport:{width,height:930}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.setDefaultTimeout(5000);
+    await page.goto(pathToFileURL(file).href);
+    assert.equal(await page.locator("[data-koe-reader]").count(),0);
+    await page.locator("#sample").click();
+    await waitForCount(page,7);
+    const translated = "下次散步前，翻一翻野外指南。按 Ctrl + F 搜索鸟名。";
+    assert.equal(await page.locator("#rich "+line).innerText(),translated);
+    assert.equal(await page.locator("#rich "+line+" code").evaluate(el=>el.getClientRects().length),1);
+    if (process.env.KOE_SCREENSHOTS) await page.screenshot({path:"dist/reader-"+width+".png"});
+    await page.evaluate(()=>KoePage.switchMode("only"));
+    assert.equal(await page.locator("#rich").innerText(),translated);
+    await page.evaluate(()=>KoePage.switchMode("dual"));
+    await page.locator("#update").click();
+    await page.locator("#more").click();
+    await waitForCount(page,8);
+    assert.match(await page.locator("#live "+line).innerText(),/飞走/);
+    assert.match(await page.locator("#notes "+line).innerText(),/筑巢/);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.keyboard.press("Alt+j");
+    assert.equal(await page.locator(line).count(),0);
+    await page.keyboard.press("Alt+j");
+    await waitForCount(page,8);
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
+  console.log("PASS offline reader, exact scripts, dynamic example, Alt+J and narrow and wide layouts");
+}
+
+(async () => {
+  const browser = await chromium.launch({headless:true, executablePath:process.env.CHROME_TEST || chromium.executablePath()});
+  try {
+    for (const check of [reading,races,scopeAndDownload,longPage,inline,links,preview]) await check(browser);
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

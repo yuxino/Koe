@@ -19,7 +19,8 @@ for (const field of ['host_permissions', 'optional_host_permissions', 'optional_
 }
 
 const files = [
-  'manifest.json', 'core.js', 'content.js', 'popup.html', 'popup.css', 'popup.js',
+  'manifest.json', 'core.js', 'content.js', 'reader.js', 'page-dom.js', 'page-session.js', 'page.js',
+  'popup.html', 'popup.css', 'popup.js',
   'icons/icon-16.png', 'icons/icon-32.png', 'icons/icon-48.png', 'icons/icon-128.png'
 ];
 const filename = 'Koe-Beta-' + manifest.version + '.zip';

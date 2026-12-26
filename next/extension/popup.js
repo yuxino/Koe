@@ -1,44 +1,180 @@
-const status = document.querySelector("#status");
-const start = document.querySelector("#start");
-const stop = document.querySelector("#stop");
+"use strict";
+const $ = id => document.querySelector("#" + id);
 const zh = /^zh(?:-|$)/i.test(navigator.language);
+const t = (en, cn) => zh ? cn : en;
+const {languages, language} = globalThis.KoeReader;
+const start = $("start"), stop = $("stop"), status = $("status"), translate = $("translate");
+const from = $("from"), to = $("to"), scope = $("scope"), mode = $("mode");
+const web = $("web"), video = $("video"), restore = $("restore");
+const blocked = t("Koe can’t access this page. Open a regular web tab and try again.",
+  "Koe 无法访问此页。请在普通网页标签页中重试。");
 if (zh) {
   document.documentElement.lang = "zh-CN";
   for (const el of document.querySelectorAll("[data-zh]")) el.textContent = el.dataset.zh;
+  $("swap").title = $("swap").ariaLabel = "交换语言";
 }
+const hint = status.textContent;
+let current = null, captions = false, interacted = false, newSelection = false;
+for (const [value, name] of Object.entries(languages)) {
+  for (const select of [from, to]) select.add(new Option(name, value));
+}
+function defaults(source) {
+  from.value = source || "en";
+  let preferred = language(navigator.language) || "en";
+  try {
+    preferred = language(localStorage.getItem("target")) || preferred;
+    mode.value = localStorage.getItem("mode") === "only" ? "only" : "dual";
+  } catch { /* Preferences are optional. */ }
+  to.value = preferred !== from.value ? preferred : (from.value === "en" ? "zh" : "en");
+}
+function matches() {
+  return current && !(newSelection && scope.value === "selection") && current.from === from.value && current.to === to.value && current.scope === scope.value;
+}
+function showPage(active) {
+  $("reading").hidden = !active;
+  $("captions").hidden = active;
+  web.setAttribute("aria-pressed", String(active));
+  video.setAttribute("aria-pressed", String(!active));
+  status.textContent = active && current?.ready
+    ? t(current.count + " translated · Alt + J toggles the original.", "已翻译 " + current.count + " 段 · Alt + J 对照原文。")
+    : hint;
+}
+function refresh() {
+  restore.hidden = !current;
+  stop.hidden = !captions && !current;
+  start.textContent = captions ? t("Show subtitle settings","展开字幕设置") : t("Open subtitles on this tab","在当前页打开字幕");
+  translate.textContent = matches()
+    ? (current.ready && current.mode !== mode.value ? t("Apply reading mode","切换阅读模式") : t("Show reading controls","展开阅读工具"))
+    : (scope.value === "selection" ? t("Translate selected paragraphs","翻译选中段落") : t("Translate page","翻译网页"));
+}
+const activeTab = async () => {
+  const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
+  return Number.isInteger(tab?.id) && tab.id >= 0 ? {tabId:tab.id} : null;
+};
+async function run(target, func, args = []) {
+  return (await chrome.scripting.executeScript({target,func,args}))[0]?.result;
+}
+
+// Read only metadata when the popup opens. No page text crosses into the popup.
+async function inspect() {
+  try {
+    const target = await activeTab();
+    if (!target) return;
+    const info = await run(target, () => ({
+      lang:document.documentElement.lang,
+      selection:getSelection()?.isCollapsed === false,
+      video:[...document.querySelectorAll("video")].some(v => v.clientWidth >= 300 && v.clientHeight >= 150),
+      page:globalThis.KoePage?.state(), captions:Boolean(globalThis.KoeNativeSession)
+    }));
+    if (!info || interacted) return;
+    current = info.page;
+    captions = info.captions;
+    newSelection = info.selection;
+    $("selection").hidden = !(info.selection || current?.scope === "selection");
+    if (current) {
+      from.value = current.from;
+      to.value = current.to;
+      scope.value = info.selection ? "selection" : current.scope;
+      mode.value = current.mode === "only" ? "only" : "dual";
+    } else {
+      if (info.selection) scope.value = "selection";
+      defaults(language(info.lang));
+    }
+    refresh();
+    showPage(current || info.selection || !(info.video || captions));
+    if (!current && !language(info.lang)) {
+      const detected = await chrome.tabs.detectLanguage(target.tabId);
+      if (!interacted && language(detected)) defaults(language(detected));
+    }
+  } catch { /* The user's chosen action reports any actual access failure. */ }
+}
+defaults("en");
+inspect();
 
 async function onTab(message, action) {
-  start.disabled = stop.disabled = true;
+  interacted = true;
+  const controls = [start, stop, translate, restore, from, to, scope, mode, $("swap"), web, video];
+  controls.forEach(c => { c.disabled = true; });
   status.textContent = message;
   try {
-    const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
-    if (!Number.isInteger(tab?.id) || tab.id < 0) {
-      status.textContent = zh ? "请先打开视频页面。" : "Open a video tab first.";
+    const target = await activeTab();
+    if (!target) {
+      status.textContent = t("Open a video tab or web page first.","请先打开视频或网页。");
       return;
     }
-    status.textContent = await action({tabId: tab.id});
+    status.textContent = await action(target);
   } catch {
-    status.textContent = zh
-      ? "Koe 无法访问此页。请在普通标签页里打开视频再试。"
-      : "Koe can’t access this page. Open the video in a regular tab and try again.";
+    status.textContent = blocked;
   } finally {
-    start.disabled = stop.disabled = false;
+    controls.forEach(c => { c.disabled = false; });
+    refresh();
   }
 }
+web.addEventListener("click", () => { interacted = true; showPage(true); });
+video.addEventListener("click", () => { interacted = true; showPage(false); });
+for (const select of [from,to,scope,mode]) select.addEventListener("change", () => {
+  interacted = true;
+  status.textContent = hint;
+  refresh();
+});
+$("swap").addEventListener("click", () => {
+  interacted = true;
+  [from.value, to.value] = [to.value, from.value];
+  refresh();
+});
 
-start.addEventListener("click", () => onTab(zh ? "正在查找字幕…" : "Looking for captions…", async target => {
-  await chrome.scripting.executeScript({target, files: ["core.js"]});
-  const [frame] = await chrome.scripting.executeScript({target, files: ["content.js"]});
-  if (frame?.result?.ok) return zh ? "Koe 已打开，请在视频面板中选择语言。" : "Koe is open. Choose languages in the video panel.";
-  return frame?.result?.reason || (zh ? "请在播放器里开启字幕再试。" : "Turn on captions in the player and try again.");
+translate.addEventListener("click", () => onTab(t("Preparing translation…","正在准备翻译…"), async target => {
+  if (from.value === to.value) return t("Choose two different languages.","请选择不同的原文和译文语言。");
+  const options = {from:from.value, to:to.value, mode:mode.value, scope:scope.value};
+  let result;
+  if (matches()) {
+    result = await run(target, next => {
+      if (!globalThis.KoePage) return;
+      globalThis.KoePage.switchMode(next);
+      globalThis.KoePage.show();
+      return {ok:true};
+    }, [options.mode]);
+  }
+  if (!result) {
+    await chrome.scripting.executeScript({target, files:["core.js","reader.js","page-dom.js","page-session.js","page.js"]});
+    result = await run(target, config => globalThis.KoeStartPage(config), [options]);
+  }
+  if (!result?.ok) return result?.reason || blocked;
+  try {
+    localStorage.setItem("target", options.to);
+    localStorage.setItem("mode", options.mode);
+  } catch { /* Do not block translation if preferences are disabled. */ }
+  current = options;
+  window.close();
+  return t("Use the reading controls on the page.","请在网页上使用阅读工具。");
 }));
-
-stop.addEventListener("click", () => onTab(zh ? "正在停止 Koe…" : "Stopping Koe…", async target => {
-  const [frame] = await chrome.scripting.executeScript({target, func: () => {
-    if (!globalThis.KoeNativeSession) return false;
-    globalThis.KoeNativeSession.stop();
-    return true;
-  }});
-  if (frame?.result) return zh ? "Koe 已停止。" : "Koe stopped.";
-  return zh ? "此页没有运行 Koe。" : "Koe isn’t running on this tab.";
+restore.addEventListener("click", () => onTab(t("Restoring…","正在恢复…"), async target => {
+  await run(target, () => globalThis.KoePage?.stop());
+  current = null;
+  return t("Page restored.","已恢复原文。");
+}));
+start.addEventListener("click", () => onTab(t("Looking for captions…","正在查找字幕…"), async target => {
+  if (captions && await run(target, () => globalThis.KoeNativeSession?.show?.())) {
+    window.close();
+    return t("Koe is open.","已展开字幕设置。");
+  }
+  await chrome.scripting.executeScript({target, files:["core.js"]});
+  const [frame] = await chrome.scripting.executeScript({target, files:["content.js"]});
+  if (frame?.result?.ok) {
+    captions = true;
+    window.close();
+    return t("Koe is open. Choose languages in the video panel.","Koe 已打开，请在视频面板中选择语言。");
+  }
+  return frame?.result?.reason || t("Turn on captions in the player and try again.","请在播放器里开启字幕再试。");
+}));
+stop.addEventListener("click", () => onTab(t("Stopping Koe…","正在停止 Koe…"), async target => {
+  const stopped = await run(target, () => {
+    const running = Boolean(globalThis.KoeNativeSession || globalThis.KoePage);
+    globalThis.KoeNativeSession?.stop();
+    globalThis.KoePage?.stop();
+    return running;
+  });
+  current = null;
+  captions = false;
+  return stopped ? t("Koe stopped.","Koe 已停止。") : t("Koe isn’t running on this tab.","此页没有运行 Koe。");
 }));

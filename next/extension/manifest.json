@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Koe Beta",
-  "description": "Keep the original captions and add a second subtitle track or an on-device translation. No audio capture or paid API key.",
-  "version": "0.1.3",
+  "description": "Translate web pages and video captions on device. Read both languages or switch back to the original. No API key or recording.",
+  "version": "0.2.0",
   "permissions": [
     "activeTab",
     "scripting"

@@ -8,12 +8,53 @@
 </head>
 <body>
   <main>
-    <h1><img src="icons/icon-128.png" alt="" width="48" height="48">Koe <span>Beta</span></h1>
-    <p data-zh="先在播放器里开启字幕，再选第二条字幕或使用本地翻译。">Turn on captions in the player. Choose a second subtitle track or translate on this device.</p>
-    <button id="start" data-zh="在当前页打开字幕">Open subtitles on this tab</button>
-    <button id="stop" data-zh="停止 Koe">Stop Koe</button>
-    <div id="status" role="status" data-zh="首次翻译可能需要联网下载语言包。Koe 不录音。">Your browser may need a language pack for translation. Koe doesn’t record audio.</div>
+    <header>
+      <h1><img src="icons/icon-128.png" alt="" width="42" height="42">koe <span>Beta</span></h1>
+      <button id="stop" hidden data-zh="停止 Koe">Stop Koe</button>
+    </header>
+    <div class="switch">
+      <button id="web" aria-pressed="true" aria-controls="reading">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+        <span data-zh="网页翻译">Web page</span>
+      </button>
+      <button id="video" aria-pressed="false" aria-controls="captions">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 15h5m3 0h4M6 11h2m3 0h7"/></svg>
+        <span data-zh="视频字幕">Subtitles</span>
+      </button>
+    </div>
+    <section id="reading">
+      <div class="pair">
+        <label><span data-zh="原文">From</span><select id="from"></select></label>
+        <button id="swap" title="Swap languages" aria-label="Swap languages">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h16l-4-4M20 16H4l4 4"/></svg>
+        </button>
+        <label><span data-zh="译文">To</span><select id="to"></select></label>
+      </div>
+      <div class="option">
+        <label for="scope" data-zh="翻译范围">Translate</label>
+        <select id="scope">
+          <option value="article" data-zh="正文优先">Main content</option>
+          <option value="page" data-zh="整个网页">Full page</option>
+          <option id="selection" value="selection" hidden data-zh="选中段落">Selected paragraphs</option>
+        </select>
+      </div>
+      <div class="option">
+        <label for="mode" data-zh="阅读模式">Show</label>
+        <select id="mode">
+          <option value="dual" data-zh="双语对照">Both languages</option>
+          <option value="only" data-zh="仅译文">Translation only</option>
+        </select>
+      </div>
+      <button id="translate" class="primary" data-zh="翻译网页">Translate page</button>
+      <button id="restore" hidden data-zh="恢复原文并停止网页翻译">Restore page and stop translating</button>
+    </section>
+    <section id="captions" hidden>
+      <p data-zh="先打开播放器的字幕，再选第二条字幕或使用本地翻译。">Turn on captions in the player, then choose a second track or translate on this device.</p>
+      <button id="start" class="primary" data-zh="在当前页打开字幕">Open subtitles on this tab</button>
+    </section>
+    <div id="status" role="status" data-zh="在本机翻译。首次使用可能需要下载语言包。">On-device translation. Your browser may need a language pack the first time.</div>
   </main>
+  <script src="reader.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

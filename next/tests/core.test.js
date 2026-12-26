@@ -58,6 +58,18 @@ test("synchronous backend failures clear pending and can retry",async()=>{
   await assert.rejects(core.translate("x"),/fault/);
   assert.equal(await core.translate("x"),"fixed");assert.equal(attempts,2);
 });
+test("blank model output never poisons a later retry",async()=>{
+  const answers=["  ",null,"重试成功"];
+  const core=C.createLocalTranslator({availability:async()=>"available",create:async()=>({
+    translate:async()=>answers.shift()
+  })});
+  await core.prepare("en","zh");
+  assert.equal(await core.translate("Retry"),"");
+  assert.equal(await core.translate("Retry"),"");
+  assert.equal(await core.translate("Retry"),"重试成功");
+  assert.equal(await core.translate("Retry"),"重试成功");
+  core.dispose();
+});
 test("YouTube adapter remains host-scoped and reads only visible caption nodes",()=>{
   const node=(text,width,top,visibility="visible")=>({
     textContent:text, getBoundingClientRect:()=>({width,height:2,top}),

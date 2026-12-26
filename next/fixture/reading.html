@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Field notes · A walk at sunrise</title>
+<style>
+  :root{color-scheme:light dark;--accent:light-dark(#7150a6,#cab4fa);--line:light-dark(#e7e3ec,#41374e)}
+  body{max-width:660px;margin:0 auto;padding:32px 24px 180px;color:light-dark(#262331,#f2edf7);background:light-dark(#fdfcf9,#201c28);font:18px/1.65 Georgia,serif}
+  nav,aside,button,input,footer{font:500 14px/1.5 system-ui,sans-serif}
+  nav{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:12px}
+  a{color:var(--accent);text-underline-offset:.2em}
+  h1,h2{line-height:1.18;letter-spacing:-.025em;text-wrap:balance}
+  h1{font-size:clamp(32px,6vw,50px);margin:32px 0 24px}
+  h2{font-size:26px}
+  code{border-radius:4px;background:var(--line);padding:2px 5px;font-size:.84em}
+  input,button{padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:transparent;color:inherit;max-width:100%;box-sizing:border-box}
+  button{cursor:pointer;color:var(--accent)}
+  button:hover{background:var(--line)}
+  section{border-top:1px solid var(--line);margin-top:24px;padding:18px 0}
+  aside{display:flex;flex-wrap:wrap;gap:10px}
+</style>
+<nav><strong>Field notes</strong><a href="#guide">Skip to the guide</a></nav>
+<main><article>
+  <h1>A walk at sunrise</h1>
+  <p id="intro">Once you <em>open the window</em>, listen for the first bird.</p>
+  <p id="rich">Read the <a href="#guide">field guide</a> before your next walk. Press <code>Ctrl + F</code> to search for a bird.</p>
+  <p id="live">The small grey bird under the tree is singing.</p>
+  <section id="guide">
+    <h2>What to bring</h2>
+    <ul><li>Take a small notebook and a pencil.</li><li>Leave your phone in your pocket.</li></ul>
+    <p lang="zh">这一段已经是中文。</p>
+    <p translate="no">This sentence must stay in English.</p>
+    <div id="notes"></div>
+  </section>
+</article></main>
+<aside>
+  <button id="update">Change the observation</button>
+  <button id="more">Add a note</button>
+  <input aria-label="Private note" placeholder="Your notes" value="My own draft">
+</aside>
+<script>
+  document.querySelector('#update').onclick=()=>{document.querySelector('#live').firstChild.data='The bird has flown away.'};
+  document.querySelector('#more').onclick=()=>{
+    const note=document.createElement('p');
+    note.textContent='A second bird is building a nest.';
+    document.querySelector('#notes').append(note);
+  };
+</script>
+</html>

@@ -36,6 +36,31 @@ async function run(){
  assert.match(await call('.secondary','function(){return this.textContent}'),/学习/);
  assert.deepEqual(await page.evaluate(()=>[...document.querySelector('video').textTracks].map(t=>t.mode)),['hidden','hidden']);
  await page.screenshot({path:'extension-fixture.png'});
+ // Both sessions live in the same extension world but own independent state.
+ // Only this QA worker supplies deterministic output; no model is downloaded.
+ const reading=await worker.evaluate(async url=>{
+   const [tab]=await chrome.tabs.query({url});
+   const target={tabId:tab.id};
+   await chrome.scripting.executeScript({target,files:['core.js','reader.js','page-dom.js','page-session.js','page.js']});
+   return (await chrome.scripting.executeScript({target,func:()=>{
+     const local={availability:async()=>'available',create:async()=>({translate:async text=>'测试 '+text})};
+     return globalThis.KoeStartPage({from:'en',to:'zh',scope:'article',mode:'dual'},local);
+   }}))[0].result;
+ },url);
+ assert.ok(reading?.ok);
+ await page.locator('h1 [data-koe-line]').waitFor();
+ assert.match(await page.locator('h1 [data-koe-line]').innerText(),/测试/);
+ assert.equal(await worker.evaluate(async url=>{
+   const [tab]=await chrome.tabs.query({url});
+   return (await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>{
+     globalThis.KoePage.stop();
+     return globalThis.KoeNativeSession.show() && !globalThis.KoePage;
+   }}))[0].result;
+ },url),true);
+ assert.equal(await page.locator('[data-koe-line],[data-koe-reader]').count(),0);
+ assert.equal(await page.locator('h1').innerText(),'A quiet garden');
+ assert.match(await call('.secondary','function(){return this.textContent}'),/学习/);
+ console.log('PASS isolated page scripts, reading and native captions together, independent restore');
  // Check both forms of fullscreen against the real browser top layer.
  for(const selector of ['main','video']){
    await page.evaluate(async selector=>{await document.querySelector(selector).requestFullscreen();},selector);

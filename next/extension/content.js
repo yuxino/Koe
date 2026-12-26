@@ -50,7 +50,7 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
   const panel=add(root,"div",{class:"panel"});
   const title=add(panel,"div",{class:"title"});
   add(title,"strong",{},"Koe · "+t("Subtitles","字幕"));
-  const close=add(title,"button",{class:"close","aria-label":t("Stop Koe","停止 Koe")},"×");
+  const close=add(title,"button",{class:"close","aria-label":t("Stop subtitles","停止字幕")},"×");
   const languages=[
     ["zh","简体中文"],["zh-Hant","繁體中文"],["en","English"],["ja","日本語"],
     ["ko","한국어"],["es","Español"],["fr","Français"],["de","Deutsch"],["pt","Português"]
@@ -342,7 +342,7 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
       failure(error);
     }
   });
-  globalThis.KoeNativeSession={stop};
+  globalThis.KoeNativeSession={stop,show(){panel.hidden=false;reopen.hidden=true;return true;}};
   mount();applyTracks();position();
   return {ok:true,tracks:tracks.length,adapter:youtube?"youtube-visible-cc":"native-texttrack"};
 })();
