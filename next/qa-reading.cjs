@@ -177,6 +177,28 @@ async function scopeAndDownload(browser) {
   console.log("PASS explicit pack consent, selected paragraph, full page, retry, unavailable API, narrow dark layout");
 }
 
+async function slowCheck(browser) {
+  const {page:p,start,click,close} = await setup(browser,"<main><p>A delayed language check</p></main>");
+  await p.clock.install();
+  await p.evaluate(() => {
+    Translator.availability = () => new Promise(resolve => { window.resumeCheck = resolve; });
+  });
+  await start();
+  await p.clock.fastForward(12500);
+  await p.getByText(/wait or retry/).waitFor();
+  assert.equal(await p.evaluate(() => window.created),0);
+  await p.evaluate(() => { Translator.availability = async () => "available"; });
+  await click("Try again");
+  await waitForCount(p,1);
+  await p.evaluate(() => window.resumeCheck("downloadable"));
+  await p.clock.fastForward(15000);
+  assert.equal(await p.evaluate(() => window.created),1);
+  assert.equal(await p.locator(".detail").isVisible(),false);
+  await click("Restore page and stop");
+  await close();
+  console.log("PASS stalled availability, explicit retry and late pack response");
+}
+
 async function longPage(browser) {
   const body = '<main><p hidden>private</p><div contenteditable="true"><p>private</p></div>' +
     '<form><p>private</p></form><p aria-hidden="true">private</p><pre>private</pre>' +
@@ -289,6 +311,6 @@ async function preview(browser) {
 (async () => {
   const browser = await chromium.launch({headless:true, executablePath:process.env.CHROME_TEST || chromium.executablePath()});
   try {
-    for (const check of [reading,races,scopeAndDownload,longPage,inline,links,preview]) await check(browser);
+    for (const check of [reading,races,scopeAndDownload,slowCheck,longPage,inline,links,preview]) await check(browser);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -152,21 +152,35 @@
         message(t("No translation here yet. Scroll or change the scope in Koe.","还没有译文。可向下滚动，或在 Koe 中调整翻译范围。"));
       } else message("");
     }
+    let setupAttempt = 0, slowTimer;
     async function prepare(allowDownload = false) {
+      const attempt = ++setupAttempt;
+      // Some browsers expose Translator but never resolve availability().
+      // A quiet download may still finish, so let the reader choose to retry.
+      const watch = () => {
+        clearTimeout(slowTimer);
+        slowTimer = setTimeout(() => {
+          if (!active || attempt !== setupAttempt || session) return;
+          message(t("Chrome hasn’t responded yet. You can wait or retry.","Chrome 暂时没有响应，可以继续等或重试。"),
+            t("Try again","重试"), () => prepare(allowDownload));
+        }, 12000);
+      };
       message(t("Preparing on this device…","正在本机准备…"));
+      watch();
       try {
         const ready = await translator.prepare(from, to, progress => {
-          if (active && Number.isFinite(progress)) {
+          if (active && attempt === setupAttempt && Number.isFinite(progress)) {
+            watch();
             const percent = Math.round(progress * 100) + "%";
             message(t("Downloading language pack · ","正在下载语言包 · ") + percent);
           }
         }, allowDownload);
-        if (!ready || !active) return;
+        if (!ready || !active || attempt !== setupAttempt) return;
         message("");
         modes.hidden = edit.hidden = false;
         session = globalThis.KoePageSession.start(options, translator, update);
       } catch (error) {
-        if (!active) return;
+        if (!active || attempt !== setupAttempt) return;
         if (error.code === "confirm") {
           message(languages[from] + " → " + languages[to] + t(" needs a language pack."," 需要浏览器语言包。"),
             t("Download and translate","下载并翻译"), () => prepare(true));
@@ -174,11 +188,14 @@
           message(errors[error.code] || t("Translation couldn’t start.","暂时无法启动翻译。"),
             t("Try again","重试"), () => prepare());
         }
+      } finally {
+        if (attempt === setupAttempt) clearTimeout(slowTimer);
       }
     }
     function stop() {
       if (!active) return;
       active = false;
+      clearTimeout(slowTimer);
       session?.stop();
       translator.dispose();
       host.remove();
