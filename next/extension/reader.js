@@ -1,19 +1,8 @@
 // Paragraph planning is independent of the DOM and the translation provider.
 (() => {
   "use strict";
-  const languages = {
-    en:"English", zh:"简体中文", "zh-Hant":"繁體中文", ja:"日本語", ko:"한국어",
-    fr:"Français", de:"Deutsch", es:"Español", it:"Italiano", pt:"Português",
-    nl:"Nederlands", ru:"Русский", uk:"Українська", pl:"Polski", tr:"Türkçe",
-    ar:"العربية", hi:"हिन्दी", id:"Bahasa Indonesia", th:"ไทย", vi:"Tiếng Việt"
-  };
-  function language(tag) {
-    try {
-      const locale = new Intl.Locale(tag);
-      if (locale.language === "zh" && locale.maximize().script === "Hant") return "zh-Hant";
-      return Object.hasOwn(languages, locale.language) ? locale.language : "";
-    } catch { return ""; }
-  }
+  const {languages, language} = typeof module !== "undefined" ? require("./core.js") : globalThis.KoeNativeCore;
+  const nonLatin = new Set(Object.keys(languages).filter(tag => new Intl.Locale(tag).maximize().script !== "Latn"));
 
   const flat = value => value.replace(/\s+/gu, " ").trim();
   function readable(text, from, to) {
@@ -26,7 +15,9 @@
         majority(/\p{Script=Han}/u) && !/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return false;
     if (to === "ja" && /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return false;
     if (to === "ko" && majority(/\p{Script=Hangul}/u)) return false;
-    if (to === "en" && /^(zh|ja|ko|ru|ar|hi|th)/.test(from) && majority(/\p{Script=Latin}/u)) return false;
+    if (to === "ar" && majority(/\p{Script=Arabic}/u)) return false;
+    if (to === "he" && majority(/\p{Script=Hebrew}/u)) return false;
+    if (to === "en" && nonLatin.has(from) && majority(/\p{Script=Latin}/u)) return false;
     return true;
   }
 

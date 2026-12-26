@@ -2,6 +2,22 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const C=require('../extension/core.js');
 
+test("check and create use the same canonical pair, never probing identical or unknown tags", async()=>{
+  const calls=[];
+  const t=C.createLocalTranslator({
+    async availability(pair){calls.push(pair); return "available"},
+    async create({sourceLanguage,targetLanguage}){calls.push({sourceLanguage,targetLanguage});return {}}
+  });
+  await assert.rejects(t.check("en-US","en"),{code:"same"});
+  await assert.rejects(t.prepare("zh-HK","zh-Hant"),{code:"same"});
+  await assert.rejects(t.check("und","he"),{code:"invalid"});
+  await assert.rejects(t.prepare("it","zz"),{code:"invalid"});
+  assert.equal(await t.check("iw-IL","zh-TW"),"available");
+  assert.equal(await t.prepare("iw-IL","zh-TW"),true);
+  assert.deepEqual(calls,Array(3).fill({sourceLanguage:"he",targetLanguage:"zh-Hant"}));
+  t.dispose();
+});
+
 test('checking a language pack never starts a download and reports all useful states',async()=>{
   let state='downloadable';
   const translator=C.createLocalTranslator({

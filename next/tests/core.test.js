@@ -20,10 +20,26 @@ test("restore native caption modes; leave subsequent native change untouched",()
   assert.equal(t.mode,"hidden");restore();assert.equal(t.mode,"showing");
   const restore2=C.setHidden(t);t.mode="disabled";restore2();assert.equal(t.mode,"disabled");
 });
-test("canonical language codes and unknown tags",()=>{
-  assert.equal(C.language("zh-hant"),"zh-Hant");
-  assert.equal(C.language(""),"");
-  assert.equal(C.language("!"),"");
+test("all Chrome Translator codes round-trip through distinct language choices",()=>{
+  const codes="ar bg bn cs da de el en es fi fr he hi hr hu id it ja kn ko lt mr nl no pl pt ro ru sk sl sv ta te th tr uk vi zh zh-Hant".split(" ");
+  assert.deepEqual(Object.keys(C.languages).sort(),codes);
+  assert.equal(new Set(Object.values(C.languages)).size,codes.length);
+  for (const code of codes) {
+    assert.ok(C.languages[code].trim());
+    assert.equal(C.language(code),code);
+  }
+});
+test("only known subtitle languages can hide the manual source choice",()=>{
+  for (const [tag, code] of Object.entries({
+    "zh-hant":"zh-Hant","zh-MO":"zh-Hant","zh-Hans-TW":"zh","zh-Hant-CN":"zh-Hant",
+    "iw-IL":"he","in-ID":"id","no-NO":"no","ta-IN":"ta","pt-PT":"pt","eng":"en"
+  })) assert.equal(C.language(tag),code);
+  for (const tag of ["","!","und","zz","yue-HK","zh-Latn","constructor",null,undefined]) {
+    assert.equal(C.language(tag),"");
+  }
+  assert.equal(C.trackLabel({language:"iw-IL"}),"עברית · iw-IL");
+  assert.equal(C.trackLabel({language:"zz",label:"Director"}),"Director · zz");
+  assert.equal(C.trackLabel({},"未命名字幕"),"未命名字幕");
 });
 test("reject unsupported model and unsupported language pairs, no cloud fallback",async()=>{
   await assert.rejects(C.createLocalTranslator(null).prepare("en","ja"),/not supported/);

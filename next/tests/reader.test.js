@@ -2,6 +2,12 @@ const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const {language, readable, split, translateRuns} = require("../extension/reader.js");
 
+test("reading and captions share the same language choices and aliases", () => {
+  const core = require("../extension/core.js");
+  assert.equal(require("../extension/reader.js").languages,core.languages);
+  assert.equal(language,core.language);
+});
+
 test("canonicalize language tags without confusing Traditional and Simplified Chinese", () => {
   for (const tag of ["zh-Hant", "zh-HK", "zh-TW"]) assert.equal(language(tag),"zh-Hant");
   assert.equal(language("zh-CN"),"zh");
@@ -15,6 +21,11 @@ test("skip target-language text, punctuation, URLs and counters but keep short h
   assert.equal(readable("今日の天気","ja","zh"),true);
   assert.equal(readable("序言","zh","zh-Hant"),true);
   assert.equal(readable("Go","en","zh"),true);
+  assert.equal(readable("שלום עולם!","en","he"),false);
+  assert.equal(readable("مرحبا بالعالم","he","ar"),false);
+  assert.equal(readable("עברית","he","ar"),true);
+  assert.equal(readable("Read more","he","en"),false);
+  assert.equal(readable("Read more","sv","en"),true);
 });
 test("preserve short names when a model loops or emits only punctuation", async () => {
   for (const answer of ["小可,小可,小可,小可,小可,小可","______________","非常非常非常非常"]) {

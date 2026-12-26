@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const fixture = fs.readFileSync(path.join(__dirname, "fixture/reading.html"), "utf8");
-const scripts = ["core","reader","page-dom","page-session","page"];
+const scripts = ["core","reader","page-dom","page-session","lookup","page"];
 const options = {from:"en", to:"zh", mode:"dual", scope:"article"};
 const line = "[data-koe-line]";
 const waitForCount = (page, n) => page.waitForFunction(n => document.querySelectorAll("[data-koe-line]").length === n, n);
@@ -21,7 +21,7 @@ async function setup(browser, html = fixture, locale = "en-US", width = 1000) {
   await page.evaluate(() => {
     const attach = Element.prototype.attachShadow;
     Element.prototype.attachShadow = function(init) {
-      return attach.call(this,this.hasAttribute("data-koe-reader") ? {mode:"open"} : init);
+      return attach.call(this,this.matches("[data-koe-reader],[data-koe-lookup]") ? {mode:"open"} : init);
     };
     window.log = [];
     window.created = 0;
@@ -433,6 +433,107 @@ async function scopeAndDownload(browser) {
   console.log("PASS explicit pack consent, selected paragraph, full page, retry, unavailable API, narrow dark layout");
 }
 
+async function selectionEdges(browser) {
+  const {page:p,start,close} = await setup(browser,
+    '<main style="white-space:pre-wrap"><p>Above.  </p><p id="middle">Read this paragraph.</p><p>  Below.</p></main>');
+  const initial = await p.locator("main").innerHTML();
+  for (const reopen of [false,true]) for (const padding of [0,2]) {
+    if (reopen) {
+      assert.ok((await start({mode:"only"})).ok);
+      await p.waitForFunction(() => KoePage.state().count === 3);
+    }
+    // Touch the adjacent Text nodes at their exact endpoints, then select
+    // their outer spaces backwards. The range contains just one prose block.
+    await p.evaluate(padding => {
+      const [before,,after] = document.querySelectorAll("main p");
+      const a = before.firstChild, b = after.firstChild;
+      const selection = getSelection();
+      if (padding) selection.setBaseAndExtent(b,padding,a,a.length-padding);
+      else selection.setBaseAndExtent(a,a.length,b,0);
+      const range = selection.getRangeAt(0);
+      if (!range.intersectsNode(a) || !range.intersectsNode(b) ||
+          range.toString().trim() !== document.querySelector("#middle").textContent) throw Error("Invalid boundary fixture");
+      window.log = [];
+    },padding);
+    assert.ok((await start({scope:"selection"})).ok);
+    await p.locator("#middle " + line).waitFor();
+    await p.waitForFunction(() => KoePage.state().count > 0);
+    assert.deepEqual(await p.evaluate(() => window.log),["Read this paragraph."]);
+    assert.equal(await p.locator(line).count(),1);
+    assert.equal(await p.locator(line).getAttribute("dir"),"auto");
+    await p.evaluate(() => { KoePage.stop(); getSelection().removeAllRanges(); });
+    assert.equal(await p.locator("main").innerHTML(),initial);
+  }
+  await close();
+  console.log("PASS empty and whitespace range edges in both directions, including translation-only reentry");
+}
+
+async function lookup(browser) {
+  const {page:p,close} = await setup(browser,
+    '<main><p>The quiet <em>garden</em> is open.</p><p>We found a willow near the stream.</p></main>');
+  const initial = await p.locator("main").innerHTML();
+  const card = p.locator("[data-koe-lookup]");
+  const status = card.locator('p[role="status"]');
+  const open = () => p.evaluate(() => KoeLookup.open({from:"en",to:"zh"},window.Translator));
+  const empty = await open();
+  assert.equal(empty.ok,false);
+  assert.ok(empty.reason);
+  await p.evaluate(() => {
+    const first = document.querySelector("main p");
+    const end = first.querySelector("em").firstChild;
+    getSelection().setBaseAndExtent(first.firstChild,4,end,end.length);
+  });
+  assert.equal(await p.evaluate(() => window.created),0);
+  assert.equal(await card.count(),0);
+  assert.ok((await open()).ok);
+  await status.filter({hasText:"译 quiet garden"}).waitFor();
+  assert.equal(await card.locator("blockquote").innerText(),"quiet garden");
+  assert.equal(await p.evaluate(() => getSelection().toString()),"quiet garden");
+  assert.deepEqual(await p.evaluate(() => window.log),["quiet garden"]);
+  await status.evaluate(el => getSelection().selectAllChildren(el));
+  await p.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.equal(await p.evaluate(() => getSelection().toString()),"译 quiet garden");
+  assert.equal(await card.count(),1);
+  assert.equal(await p.locator("main").innerHTML(),initial);
+  await p.keyboard.press("Escape");
+  await card.waitFor({state:"detached"});
+
+  const selectWord = word => p.evaluate(word => {
+    const node = document.querySelector("main p:last-child").firstChild;
+    const start = node.data.indexOf(word);
+    getSelection().setBaseAndExtent(node,start,node,start+word.length);
+  },word);
+  await p.evaluate(() => { window.hold = "willow"; });
+  await selectWord("willow");
+  assert.ok((await open()).ok);
+  await p.waitForFunction(() => Boolean(window.finish));
+  await selectWord("stream");
+  await card.waitFor({state:"detached"});
+  assert.ok((await open()).ok);
+  await status.filter({hasText:"译 stream"}).waitFor();
+  await p.evaluate(() => window.finish());
+  assert.equal(await card.count(),1);
+  assert.equal(await card.locator("blockquote").innerText(),"stream");
+  assert.equal(await status.innerText(),"译 stream");
+  assert.deepEqual(await p.evaluate(() => window.log),["quiet garden","willow","stream"]);
+  await card.locator("button.close").click();
+  await card.waitFor({state:"detached"});
+  assert.equal(await p.locator("main").innerHTML(),initial);
+  await p.evaluate(() => KoeLookup.watch({from:"en",to:"zh"},window.Translator));
+  await selectWord("stream");
+  await p.keyboard.press("Shift+ArrowLeft");
+  await card.locator("button.lookup").waitFor();
+  await p.keyboard.press("Shift+ArrowRight");
+  await p.waitForFunction(() => document.querySelector("[data-koe-lookup]")?.shadowRoot.querySelector("blockquote").textContent === "stream");
+  assert.deepEqual(await p.evaluate(() => window.log),["quiet garden","willow","stream"]);
+  await card.locator("button.lookup").click();
+  await status.filter({hasText:"译 stream"}).waitFor();
+  await p.evaluate(() => KoeLookup.stop());
+  await card.waitFor({state:"detached"});
+  await close();
+  console.log("PASS exact cross-node lookup, keyboard reselection, output selection, Escape, close and late replies");
+}
+
 async function slowCheck(browser) {
   const {page:p,start,click,close} = await setup(browser,"<main><p>A delayed language check</p></main>");
   await p.clock.install();
@@ -593,6 +694,6 @@ async function preview(browser) {
 (async () => {
   const browser = await chromium.launch({headless:true, executablePath:process.env.CHROME_TEST || chromium.executablePath()});
   try {
-    for (const check of [reading,rebuilt,readingPosition,replacedArticle,reconnect,races,scopeAndDownload,slowCheck,longPage,inline,links,preview]) await check(browser);
+    for (const check of [reading,rebuilt,readingPosition,replacedArticle,reconnect,races,scopeAndDownload,selectionEdges,lookup,slowCheck,longPage,inline,links,preview]) await check(browser);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

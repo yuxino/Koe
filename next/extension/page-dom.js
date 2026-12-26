@@ -29,6 +29,15 @@
   const isBlock = el => el.matches(block);
   const isInline = el => !isBlock(el) && !el.matches("ol,ul,dl,table,details,figure,hr,br,fieldset,section");
 
+  // A range can intersect a Text node at offset 0 or length without
+  // selecting a single character of that paragraph.
+  function selectsText(range, node) {
+    if (range.collapsed || !range.intersectsNode(node)) return false;
+    const start = node === range.startContainer ? range.startOffset : 0;
+    const end = node === range.endContainer ? range.endOffset : node.data.length;
+    return !!node.data.slice(start, end).trim();
+  }
+
   // Reopening the reader removes bilingual lines and restores Text.data.
   // Pin the range to source nodes before either operation collapses it.
   const sources = new WeakMap();
@@ -36,12 +45,22 @@
     function source(node, index) {
       const line = (node.nodeType === 1 ? node : node.parentElement)?.closest("[data-koe-line]");
       const unit = sources.get(line);
-      if (unit) return unit.runs.flatMap(run => run.nodes).at(index)?.node;
-      return node.nodeType === 3 ? node : null;
+      if (!unit) return node.nodeType === 3 ? {node, included:selectsText(range,node)} : null;
+      // A translated line can contain several text nodes around literal code.
+      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        if (selectsText(range,text)) return {node:unit.runs.flatMap(run => run.nodes).at(index)?.node, included:true};
+      }
     }
     const start = source(range.startContainer, 0), end = source(range.endContainer, -1);
-    if (start?.isConnected) range.setStartBefore(start);
-    if (end?.isConnected) range.setEndAfter(end);
+    if (start?.node?.isConnected) {
+      if (start.included) range.setStartBefore(start.node);
+      else range.setStartAfter(start.node);
+    }
+    if (end?.node?.isConnected) {
+      if (end.included) range.setEndAfter(end.node);
+      else range.setEndBefore(end.node);
+    }
   }
 
   function roots(scope, selection) {
@@ -106,7 +125,7 @@
       }
       const prose = flat(runs.filter(r => !r.literal).map(r => r.text).join(" "));
       if (end && prose && readable(prose, from, to) &&
-          (!selection || runs.some(run => run.nodes.some(n => selection.intersectsNode(n.node))))) {
+          (!selection || runs.some(run => run.nodes.some(n => selectsText(selection,n.node))))) {
         result.push({runs, end});
       }
       runs = [];

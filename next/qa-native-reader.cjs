@@ -70,6 +70,48 @@ module.exports = async function checkReader({ctx,page,url,extensionId,call,probe
     await page.waitForFunction(()=>document.querySelector("video").textTracks[0].mode==="showing");
     assert.deepEqual(await page.evaluate(()=>[...document.querySelector("video").textTracks].map(t=>t.mode)),["showing","disabled"]);
   }
+  async function lookup(requireOutput) {
+    const card=page.locator("[data-koe-lookup]");
+    const before=await page.locator("article").innerHTML();
+    const phrase=page.locator("#intro em");
+    await phrase.scrollIntoViewIfNeeded();
+    await phrase.evaluate(el=>getSelection().selectAllChildren(el));
+    await openPopup("lookup","selection");
+    await card.waitFor({state:"attached"});
+    assert.equal(await label("blockquote"),"open the window");
+    assert.match(await label("span"),/\ben\s*→\s*zh\b/i);
+    const pack=await pair();
+    const needsStart=pack==="downloadable" || pack==="downloading";
+    const deadline=Date.now()+(requireOutput?20000:5000);
+    const status=function() {
+      const retry=this.getRootNode().querySelector("button.retry");
+      return [this.innerText.trim(),this.lang==="zh",!!retry?.getClientRects().length];
+    };
+    let text="", done=false, waiting=false, confirmed=false;
+    do {
+      [text,done,waiting]=await call("p[role=status]",status.toString());
+      if (done || (!requireOutput && text && (!needsStart || waiting))) break;
+      // Never start a download in the cold toolbar check.
+      if (requireOutput && waiting && !confirmed) {
+        await press("button.retry");
+        confirmed=true;
+      }
+      await page.waitForTimeout(150);
+    } while (Date.now()<deadline);
+    assert.ok(text,"Missing lookup status");
+    assert.equal(await page.locator("[data-koe-reader],[data-koe-line]").count(),0);
+    if (requireOutput) {
+      assert.ok(done,"Lookup did not produce a translation: "+text);
+      assert.match(text,/\p{Script=Han}/u);
+      await press("button.close");
+    } else {
+      if (needsStart) assert.ok(waiting || done,"Missing language pack confirmation");
+      await page.keyboard.press("Escape");
+    }
+    await card.waitFor({state:"detached"});
+    assert.equal(await page.locator("article").innerHTML(),before);
+    console.log("PASS production popup selection lookup, "+(requireOutput?"native output and close button":"status and Escape"));
+  }
   async function publicArticle(requireOutput) {
     // In a clean test profile, a second site can see "downloadable" again.
     // Read only one public paragraph. Do not record the text or the page.
@@ -110,6 +152,7 @@ module.exports = async function checkReader({ctx,page,url,extensionId,call,probe
   try {
     await page.goto(article);
     const original=await page.locator("article").innerHTML();
+    await lookup(false);
     await page.locator("#intro em").dblclick();
     await openPopup("translate","selection");
     await reader.waitFor();
@@ -202,6 +245,7 @@ module.exports = async function checkReader({ctx,page,url,extensionId,call,probe
     assert.equal(await page.locator("#live").innerText(),"The bird has flown away.");
     assert.equal(await page.locator("[data-koe-line]").count(),0);
     console.log("PASS Chrome native inference from the reading popup, mode switches, dynamic update and restore");
+    await lookup(true);
 
     await videoFromPopup();
     await call("#local",'function(){this.value="zh";this.dispatchEvent(new Event("change",{bubbles:true}))}');

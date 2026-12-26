@@ -30,6 +30,7 @@
         </button>
         <label><span data-zh="译文">To</span><select id="to"></select></label>
       </div>
+      <button id="lookup" hidden class="primary" data-zh="只翻译选中文字">Translate just the selection</button>
       <div class="option">
         <label for="scope" data-zh="翻译范围">Translate</label>
         <select id="scope">
@@ -54,6 +55,7 @@
     </section>
     <div id="status" role="status" data-zh="在本机翻译。首次使用可能需要下载语言包。">On-device translation. Your browser may need a language pack the first time.</div>
   </main>
+  <script src="core.js"></script>
   <script src="reader.js"></script>
   <script src="popup.js"></script>
 </body>

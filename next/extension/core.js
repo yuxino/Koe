@@ -1,14 +1,34 @@
 /* Original prototype; no code copied from competing extensions. */
 (() => {
   "use strict";
+  // https://developer.chrome.com/docs/ai/translator-api#supported_languages
+  // Always check the selected pair on this device before starting.
+  const languages=Object.freeze({
+    en:"English", zh:"简体中文", "zh-Hant":"繁體中文", ja:"日本語", ko:"한국어",
+    fr:"Français", de:"Deutsch", es:"Español", it:"Italiano", pt:"Português",
+    nl:"Nederlands", ru:"Русский", uk:"Українська", pl:"Polski", tr:"Türkçe",
+    ar:"العربية", hi:"हिन्दी", id:"Bahasa Indonesia", th:"ไทย", vi:"Tiếng Việt",
+    bg:"Български", bn:"বাংলা", cs:"Čeština", da:"Dansk", el:"Ελληνικά",
+    fi:"Suomi", he:"עברית", hr:"Hrvatski", hu:"Magyar", kn:"ಕನ್ನಡ",
+    lt:"Lietuvių", mr:"मराठी", no:"Norsk", ro:"Română", sk:"Slovenčina",
+    sl:"Slovenščina", sv:"Svenska", ta:"தமிழ்", te:"తెలుగు"
+  });
   function language(tag) {
-    try { return Intl.getCanonicalLocales(tag || "")[0] || ""; } catch { return ""; }
+    try {
+      const locale=new Intl.Locale(tag);
+      if (locale.language==="zh") {
+        const script=locale.maximize().script;
+        return script==="Hant" ? "zh-Hant" : script==="Hans" ? "zh" : "";
+      }
+      return Object.hasOwn(languages,locale.language) ? locale.language : "";
+    } catch { return ""; }
   }
   function isCaption(track) {
     return track && ["subtitles", "captions"].includes(track.kind);
   }
-  function trackLabel(track) {
-    return [track.label, track.language].filter(Boolean).join(" · ") || "Unnamed subtitle";
+  function trackLabel(track, unnamed="Unnamed subtitle") {
+    const label=track.label && track.label!==track.language ? track.label : languages[language(track.language)];
+    return [label || unnamed, track.language].filter(Boolean).join(" · ");
   }
   function chooseVideo(videos) {
     const candidates = [...videos].map(video => {
@@ -165,7 +185,7 @@
     };
   }
   // Versioned global shared only within the extension's isolated world.
-  const api={language,isCaption,trackLabel,chooseVideo,youtubeAdapter,cueText,setHidden,setMode,createLocalTranslator,packNotice,packProgress};
+  const api={languages,language,isCaption,trackLabel,chooseVideo,youtubeAdapter,cueText,setHidden,setMode,createLocalTranslator,packNotice,packProgress};
   globalThis.KoeNativeCore=Object.freeze(api);
   if (typeof module !== "undefined") module.exports=api;
 })();

@@ -60,22 +60,19 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   add(title,"strong",{},"Koe · "+t("Subtitles","字幕"));
   const minimize=add(title,"button",{id:"minimize"},t("Hide","收起"));
   const close=add(title,"button",{class:"close","aria-label":t("Stop subtitles","停止字幕")},"×");
-  const languages=[
-    ["zh","简体中文"],["zh-Hant","繁體中文"],["en","English"],["ja","日本語"],
-    ["ko","한국어"],["es","Español"],["fr","Français"],["de","Deutsch"],["pt","Português"]
-  ];
+  const languages=Object.entries(C.languages);
   function select(id,label,options=[]) {
     const row=add(panel,"div");
     add(row,"label",{for:id},label);
     const el=add(row,"select",{id});
-    for (const [value,name] of options) add(el,"option",{value},name);
+    for (const [value,name] of options) add(el,"option",value?{value,lang:value,dir:"auto"}:{value},name);
     return el;
   }
   const source=select("source",t("Original","原文字幕"));
   const target=select("target",t("Second subtitle track","第二条字幕"),[["",t("None","无")]]);
   function addChoice(track,index) {
-    const label=C.trackLabel(track);
-    for (const el of [source,target]) add(el,"option",{value:String(index)},label);
+    const label=C.trackLabel(track,t("Unnamed subtitle","未命名字幕"));
+    for (const el of [source,target]) add(el,"option",{value:String(index),dir:"auto"},label);
   }
   tracks.forEach(addChoice);
   source.value=String(Math.max(0,tracks.findIndex(track=>track.mode==="showing")));
@@ -93,14 +90,14 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   const status=add(panel,"div",{class:"status",role:"status"});
   const notice=add(panel,"div",{class:"notice",role:"status"});
   const caption=add(root,"div",{class:"caption","aria-live":"off"});
-  const original=add(caption,"div",{class:"line original"});
-  const second=add(caption,"div",{class:"line secondary"});
+  const original=add(caption,"div",{class:"line original",dir:"auto"});
+  const second=add(caption,"div",{class:"line secondary",dir:"auto"});
   const mini=add(root,"div",{class:"mini"});
   const reopen=add(mini,"button",{id:"reopen","aria-label":t("Open Koe settings","打开 Koe 设置")},"Koe");
   reopen.hidden=true;
   const errors={
     unsupported:t("This browser can’t translate here. You can still use the video’s own captions.","当前浏览器无法在此页翻译，仍可使用视频原有的字幕。"),
-    unavailable:t("This language pair isn’t available here. Try another language.","当前环境不支持这组语言，请换一种语言。"),
+    unavailable:t("This language pair isn’t available here. Try another language or keep the original.","这组语言暂时不可用，可换一种语言或保留原字幕。"),
     same:t("Choose a language different from the original.","请选择与原文不同的语言。"),
     invalid:t("Choose the language of the original captions.","请先选择原文字幕的语言。"),
     check:t("Couldn’t check the language pack. Try again.","暂时无法检查语言包，请重试。"),

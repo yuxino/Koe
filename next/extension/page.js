@@ -19,12 +19,14 @@
     }
     if (!["dual","only"].includes(mode) || !["article","page","selection"].includes(scope)) return {ok:false};
     const selection = scope === "selection" && getSelection();
-    if (scope === "selection" && (!selection?.rangeCount || selection.isCollapsed)) {
+    if (scope === "selection" && (!selection?.rangeCount || selection.isCollapsed ||
+        globalThis.KoeLookup?.protectedSelection(selection.getRangeAt(0)) || !selection.toString().trim())) {
       return {ok:false, reason:t("Select text in a paragraph first.","请先选中需要翻译的段落。")};
     }
     const options = {from,to,mode,scope,selection:selection ? selection.getRangeAt(0).cloneRange() : null};
     if (selection) globalThis.KoePage?.anchorSelection?.(options.selection);
     globalThis.KoePage?.stop();
+    globalThis.KoeLookup?.stop();
     const translator = globalThis.KoeNativeCore.createLocalTranslator(model, 256);
     let session, active = true, count = 0, action, lastMode = mode;
     const host = document.createElement("div");
@@ -139,6 +141,7 @@
       if (!session) return;
       mode = next;
       if (next !== "original") lastMode = next;
+      globalThis.KoeLookup?.dismiss();
       for (const [key,button] of buttons) button.setAttribute("aria-pressed", String(key === mode));
       session.setMode(next);
     }
@@ -186,7 +189,10 @@
         modes.hidden = edit.hidden = false;
         reconnecting = false;
         if (session) session.resume();
-        else session = globalThis.KoePageSession.start(options, translator, update);
+        else {
+          session = globalThis.KoePageSession.start(options, translator, update);
+          globalThis.KoeLookup?.watch({from,to}, model);
+        }
       } catch (error) {
         if (!active || attempt !== setupAttempt) return;
         if (error.code === "confirm") {
@@ -205,6 +211,7 @@
       active = false;
       clearTimeout(slowTimer);
       session?.stop();
+      globalThis.KoeLookup?.stop();
       translator.dispose();
       host.remove();
       window.removeEventListener("pagehide", stop);

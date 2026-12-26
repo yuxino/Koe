@@ -6,13 +6,16 @@ const root = path.resolve(__dirname,"..");
 const read = file => fs.readFileSync(path.join(root,file),"utf8");
 const icon = fs.readFileSync(path.join(root,"extension/icons/icon-128.png")).toString("base64");
 const version = require("../extension/manifest.json").version;
-const scripts = ["core","reader","page-dom","page-session","page"].map(name => read("extension/"+name+".js"));
+const scripts = ["core","reader","page-dom","page-session","lookup","page"].map(name => read("extension/"+name+".js"));
 if (scripts.some(source => /<\/script/i.test(source))) throw Error("Unexpected script end tag");
 const fixture = read("fixture/reading.html");
 const body = fixture.slice(fixture.indexOf("<main>"),fixture.indexOf("<aside>"))
   .replace(/    <p lang="zh">.*\n    <p translate="no">.*\n/,"");
 const events = fixture.split("<script>")[1].split("</script>")[0];
 const words = {
+  "field guide":"野外指南",
+  "open the window":"推开窗",
+  "bird":"鸟",
   "A walk at sunrise":"日出时，去散步",
   "Once you open the window, listen for the first bird.":"推开窗，听听第一声鸟鸣。",
   "Read the [1]field guide[2] before your next walk. Press [3] to search for a bird.":"下次散步前，翻一翻[1]野外指南[2]。按 [3] 搜索鸟名。",
@@ -44,7 +47,7 @@ events,
 "const translations = new Map(Object.entries("+JSON.stringify(words)+"));",
 "const zh = /^zh(?:-|$)/i.test(navigator.language);",
 'if (zh) for (const el of document.querySelectorAll("[data-zh]")) el.textContent=el.dataset.zh;',
-'const sample={availability:async()=>"available",create:async()=>({translate:async text=>translations.get(text) || ""})};',
+'const sample={sample:true,availability:async()=>"available",create:async()=>({translate:async text=>translations.get(text) || ""})};',
 'const options={from:"en", to:"zh", scope:"article", mode:"dual"};',
 'const feedback=document.querySelector("#feedback"), offline=document.querySelector("#sample"), local=document.querySelector("#local");',
 'let source=null;',
@@ -55,8 +58,8 @@ events,
 '  const result=document.querySelector("article [data-koe-line]");',
 '  if (source===local && result) local.dataset.rendered="true";',
 '  feedback.textContent=!source ? (zh?"选择一种方式，读下面这篇短文。":"Choose how to read the article below.") :',
-'    source===offline ? (zh?"预写译文 · 试试把「野外指南」改成「观鸟图鉴」。":"Hand-written sample · Try changing 野外指南 to 观鸟图鉴 in Terms.") :',
-'    local.dataset.rendered ? (zh?"Chrome 本机译文 · 选中一个词，点「译词」修改。":"Translated on this device · Select a word and open Terms to correct it.") :',
+'    source===offline ? (zh?"预写译文 · 选中 field guide，点「翻译」查看示例。":"Hand-written sample · Select field guide, then choose Translate.") :',
+'    local.dataset.rendered ? (zh?"Chrome 本机译文 · 选中英文单词或短句，点「翻译」。":"Translated on this device · Select an English word or phrase, then choose Translate.") :',
 '    (zh?"已选择本机翻译。准备进度和重试选项见阅读工具。":"On-device translation selected. See the reading controls for setup and retry options.");',
 '}',
 'function launch(useSample){',

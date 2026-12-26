@@ -87,7 +87,7 @@ async function run(){
  const reading=await worker.evaluate(async url=>{
    const [tab]=await chrome.tabs.query({url});
    const target={tabId:tab.id};
-   await chrome.scripting.executeScript({target,files:['core.js','reader.js','page-dom.js','page-session.js','page.js']});
+   await chrome.scripting.executeScript({target,files:['core.js','reader.js','page-dom.js','page-session.js','lookup.js', 'page.js']});
    return (await chrome.scripting.executeScript({target,func:()=>{
      const local={availability:async()=>'available',create:async()=>({translate:async text=>'测试 '+text})};
      return globalThis.KoeStartPage({from:'en',to:'zh',scope:'article',mode:'dual'},local);

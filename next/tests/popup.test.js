@@ -128,7 +128,7 @@ test("selected paragraphs default to the detected language and use only the acti
   assert.equal(elements["#to"].value,"zh");
   assert.equal(elements["#scope"].value,"selection");
   await elements["#translate"].click();
-  assert.deepEqual(files,["core.js","reader.js","page-dom.js","page-session.js","page.js"]);
+  assert.deepEqual(files,["core.js","reader.js","page-dom.js","page-session.js","lookup.js","page.js"]);
   assert.deepEqual({...args[0]}, {from:"ja",to:"zh",mode:"dual",scope:"selection"});
   assert.deepEqual([...saved], [["target","zh"],["mode","dual"]]);
 });
@@ -155,4 +155,37 @@ test("changing reading mode reuses an existing session and keeps the model warm"
   elements["#mode"].change();
   await elements["#translate"].click();
   assert.deepEqual(changes,["only","show"]);
+});
+
+test("exact lookup only sends the language pair to the active tab and leaves the reader running", async () => {
+  const calls = [];
+  const {elements,saved,status} = popup({info:{lang:"en",selection:true,page:{from:"en",to:"ar",mode:"dual",scope:"article"}},
+    run: options => { calls.push(options); return {ok:true}; }});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(elements["#lookup"].hidden,false);
+  await elements["#lookup"].click();
+  assert.equal(calls.length,2);
+  assert.deepEqual([...calls[0].files],["core.js","lookup.js"]);
+  assert.equal(calls[1].target.tabId,42);
+  assert.deepEqual({...calls[1].args[0]}, {from:"en",to:"ar"});
+  assert.match(calls[1].func.toString(), /KoeLookup.open/);
+  assert.equal(saved.size,0);
+  elements["#to"].value = "en";
+  await elements["#lookup"].click();
+  assert.match(status.textContent,/different/);
+  assert.equal(calls.length,2);
+});
+
+test("lookup can be stopped on its own, and explains expired selections", async () => {
+  let stopped = false;
+  const tab = {KoeLookup:{active:true,stop(){stopped=true;},open(){return {ok:false,reason:"Select again."}}}};
+  const {elements,status} = popup({info:{lang:"en",selection:true,lookup:true},
+    run: ({func,args}) => func && vm.runInNewContext('(' + func + ')(...args)', {...tab,args})});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(elements["#stop"].hidden,false);
+  await elements["#lookup"].click();
+  assert.equal(status.textContent,"Select again.");
+  await elements["#stop"].click();
+  assert.ok(stopped);
+  assert.equal(elements["#stop"].hidden,true);
 });
