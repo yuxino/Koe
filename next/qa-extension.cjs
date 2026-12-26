@@ -140,6 +140,17 @@ async function run(){
      .every(flags=>document.body.dispatchEvent(event(flags)));
  }));
  await checkLines(true);
+ // Inserting translation lines above the paused player changes its Y position.
+ // Verify the overlay has followed that layout before measuring the toggle.
+ await page.locator('main > p [data-koe-line]').waitFor();
+ const aligned=()=>call('.caption',`function(){
+   const video=document.querySelector('video').getBoundingClientRect();
+   const baseline=video.bottom-Math.max(54,video.height*.12);
+   return Math.abs(this.getBoundingClientRect().bottom-baseline)<.5;
+ }`);
+ const deadline=Date.now()+3000;
+ while(!await aligned() && Date.now()<deadline) await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
+ assert.ok(await aligned(),'captions must follow the translated article layout');
  const initialTop=await call('.original','function(){return this.getBoundingClientRect().top}');
  await call('#minimize','function(){this.click()}');
  const toggle=await call('#toggle',`function(){
