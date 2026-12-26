@@ -1,23 +1,26 @@
 <div align="center">
-  <img src="./assets/koe-avatar.png" alt="Koe" width="128">
+  <img src="docs/brand/product-icon.png" width="96" height="96" alt="Koe">
   <h1>Koe</h1>
   <p>读外文网页、看视频，原文和译文一起看。</p>
-  <p><a href="https://koe.yuxino.cn/">官网</a> · <a href="README.md">English</a></p>
+  <p><a href="https://koe.yuxino.cn/">官网</a> · <a href="https://github.com/yuxino/Koe/releases/tag/v0.2.6-beta">Chrome 测试版</a> · <a href="https://github.com/yuxino/Koe/releases/tag/v1.9.6">Mac 稳定版</a></p>
+  <p><a href="README.md">English</a> · <strong>简体中文</strong></p>
 </div>
 
-- **翻译网页或视频已有的字幕**，用 [Koe Beta 0.2.4](https://github.com/yuxino/Koe/releases/tag/v0.2.4-beta)。这款桌面 Chrome 扩展会保留原文，免费，无需 API 密钥。
+- **翻译网页或视频已有的字幕**，用 [Koe Beta 0.2.6](https://github.com/yuxino/Koe/releases/tag/v0.2.6-beta)。这款桌面 Chrome 扩展会保留原文。本机翻译免费，无需密钥。
 - **视频没有字幕**，用 [Mac 稳定版 1.9.6](https://github.com/yuxino/Koe/releases/tag/v1.9.6)。它用 Whisper 在 Mac 上识别语音，生成字幕。
 
-## Chrome 扩展 · Beta 0.2.4
+## Chrome 扩展 · Beta 0.2.6
 
 免安装[试读一篇双语短文](https://koe.yuxino.cn/reading.html)，或[试试双语字幕](https://koe.yuxino.cn/captions.html)。短文用预写译文，无声短片自带两条字幕。要试浏览器的翻译效果，在试读页点「用 Chrome 本机翻译」。
 
-**手动安装和更新**。先停用旧版 Koe Beta，Mac 稳定版和 Helper 可以保留。将 [Koe-Beta-0.2.4.zip](https://github.com/yuxino/Koe/releases/download/v0.2.4-beta/Koe-Beta-0.2.4.zip) 解压到新文件夹。在桌面 Chrome 打开 `chrome://extensions`，开启「开发者模式」，点「加载已解压的扩展程序」，选择含 `manifest.json` 的目录。Beta 不会自动更新或迁移设置。
+**手动安装和更新**。先停用旧版 Koe Beta，Mac 稳定版和 Helper 可以保留。将 [Koe-Beta-0.2.6.zip](https://github.com/yuxino/Koe/releases/download/v0.2.6-beta/Koe-Beta-0.2.6.zip) 解压到新文件夹。在桌面 Chrome 打开 `chrome://extensions`，开启「开发者模式」，点「加载已解压的扩展程序」，选择含 `manifest.json` 的目录。Beta 不会自动更新或迁移设置。
 
-- **读网页** — 打开 Koe Beta →「网页翻译」→「翻译网页」，译文就在原段落下方。只想翻一段，选中几个字再点「翻译选中段落」。按 **Alt + J** 隐藏或恢复译文。暂不支持 PDF、图片和内嵌网页。
+- **读网页** — 打开 Koe Beta →「网页翻译」→「翻译网页」，译文就在原段落下方。选中词句，点「只翻译选中文字」。想读上下文时，点「翻译选中段落」。按 **Alt + J** 隐藏或恢复译文。暂不支持 PDF、图片和内嵌网页。
 - **看视频** — 先开原字幕，再选「视频字幕」→「在当前页打开字幕」。可以选第二条已有字幕，也可以翻译第一条。按 **Alt + L**（Mac 用 **⌥ L**）切换原文和双语。YouTube 支持仍在试验中，需手动打开 CC，换视频后请重新打开 Koe。
 
-本机翻译需要 Chrome 支持所选语言，首次使用可能需要联网下载语言包。部分 Linux 环境无法启动翻译，仍可对照视频自带的两条字幕。Beta 不会改用云端翻译，不识别语音，也不录制或上传音频。网页脚本可以读取显示在页面上的译文。
+本机翻译需要 Chrome 支持所选语言，首次使用可能需要联网下载语言包。部分 Linux 环境无法启动翻译，仍可对照视频自带的两条字幕。Beta 不会自动切换到云端，不识别语音，也不录制或上传音频。网页脚本可以读取显示在页面上的译文。
+
+**可选的 Azure 选文翻译**。核对选文，点击「发送至 Azure 翻译」并允许访问后，Koe 才会把选文、语言对和你提供的密钥发给 Microsoft，可能产生费用。请勿发送敏感内容。密钥默认临时使用，选择保存后会以明文留在扩展存储中。
 
 ## Mac 稳定版 · 1.9.6
 
@@ -76,7 +79,7 @@ scripts/update-helper-payload.sh all
 
 ## 开发
 
-[Beta 源码](https://github.com/yuxino/Koe/tree/v0.2.4-beta/next)单独维护。以下步骤适用于 `main` 分支的 Mac 版。
+[Beta 源码](https://github.com/yuxino/Koe/tree/v0.2.6-beta/next)单独维护。以下步骤适用于 `main` 分支的 Mac 版。
 
 扩展使用 Manifest V3，无需构建。修改后在 `chrome://extensions` 重新加载。可选 Helper 是 `helper/` 下的 Swift Package。
 
