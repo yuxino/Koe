@@ -1,5 +1,10 @@
 const {chromium}=require(process.env.PLAYWRIGHT_PATH || 'playwright'), assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),http=require('http'),crypto=require('crypto'),os=require('os');
 const root=process.cwd(), source=path.join(root,'extension'), scratch=fs.mkdtempSync(path.join(os.tmpdir(),'koe-qa-')), test=path.join(scratch,'extension-qa-only');
+// The normal local suite stops at the confirmation UI. On ephemeral Actions
+// runners, also probe Chrome's component service with public fixture text.
+// KOE_TEST_READER=1 requires real output. Set it to 0 to skip the probe.
+const probe=process.env.KOE_TEST_READER==="1"?"required":
+  (process.env.GITHUB_ACTIONS==="true" && process.env.KOE_TEST_READER!=="0"?"optional":null);
 const executablePath=process.env.CHROME_TEST || chromium.executablePath();
 const sourceManifest=JSON.parse(fs.readFileSync(path.join(source,'manifest.json')));
 assert.deepEqual(sourceManifest.permissions,['activeTab','scripting']);assert.equal(sourceManifest.host_permissions,undefined);
@@ -9,14 +14,40 @@ fs.writeFileSync(path.join(test,'manifest.json'),JSON.stringify(manifest));fs.wr
 const mime={'.html':'text/html','.mp4':'video/mp4','.vtt':'text/vtt','.webp':'image/webp'};
 const server=http.createServer((req,res)=>{const p=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname);if(!p.startsWith(path.join(root,'fixture')+'/')||!fs.existsSync(p)){res.writeHead(404);return res.end()}const b=fs.readFileSync(p);res.setHeader('Accept-Ranges','bytes');res.setHeader('Content-Type',mime[path.extname(p)]||'application/octet-stream');const m=/bytes=(\d+)-(\d*)/.exec(req.headers.range||'');if(m){const start=Number(m[1]),end=m[2]?Math.min(Number(m[2]),b.length-1):b.length-1;res.writeHead(206,{'Content-Range':'bytes '+start+'-'+end+'/'+b.length,'Content-Length':end-start+1});res.end(b.subarray(start,end+1))}else{res.setHeader('Content-Length',b.length);res.end(b)}});
 const idFor=p=>crypto.createHash('sha256').update(p).digest('hex').slice(0,32).replace(/[0-9a-f]/g,x=>String.fromCharCode(97+parseInt(x,16)));
+async function panelAccess(ctx,page){
+ const cdp=await ctx.newCDPSession(page);
+ async function node(sel){
+   const {root}=await cdp.send('DOM.getDocument',{depth:-1,pierce:true});
+   const find=(n,readerOnly)=>{
+     const shadow=n.shadowRoots?.find(r=>r.shadowRootType==='closed');
+     if(shadow && (!readerOnly || n.attributes?.includes('data-koe-reader')))return shadow;
+     for(const child of n.children||[]){const result=find(child,readerOnly);if(result)return result;}
+   };
+   const shadow=find(root,true)||find(root,false);assert(shadow,'closed shadow not found');
+   const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:shadow.nodeId,selector:sel});
+   assert(nodeId,sel);return (await cdp.send('DOM.resolveNode',{nodeId})).object.objectId;
+ }
+ async function call(sel,fn,args=[]){const objectId=await node(sel);const r=await cdp.send('Runtime.callFunctionOn',{objectId,functionDeclaration:fn,arguments:args.map(value=>({value})),returnByValue:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value}
+ return call;
+}
 async function run(){
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port+'/fixture/index.html';
  let ctx,recording;
  try{
- ctx=await chromium.launchPersistentContext(path.join(scratch,'exact'),{headless:true,locale:"en-US",executablePath,args:['--disable-extensions-except='+source,'--load-extension='+source]});
+ // Chrome's official toolbar-action emulation uses an ephemeral debugging pipe.
+ // Load the unmodified extension without any QA worker or site grant.
+ ctx=await chromium.launchPersistentContext(path.join(scratch,'exact'),{headless:true,locale:"en-US",executablePath,
+   ...(probe?{ignoreDefaultArgs:['--disable-background-networking','--disable-component-update']}:{}),
+   args:['--enable-unsafe-extension-debugging','--disable-extensions-except='+source,'--load-extension='+source]});
  const p=await ctx.newPage();await p.goto('chrome-extension://'+idFor(source)+'/popup.html');assert.match(await p.title(),/Koe/);console.log('PASS production MV3 loads with only activeTab+scripting; popup title verified');
+ await p.close();
+ const tab=await ctx.newPage();
+ tab.setDefaultTimeout(6000);
+ await require('./qa-native-reader.cjs')({ctx,page:tab,url,extensionId:idFor(source),call:await panelAccess(ctx,tab),probe});
  await ctx.close();ctx=null;
- ctx=await chromium.launchPersistentContext(path.join(scratch,'localhost'),{headless:true,locale:"en-US",executablePath,...(process.env.KOE_RECORD_VIDEO?{recordVideo:{dir:path.join(root,'qa-video'),size:{width:1280,height:720}}}:{}),args:['--disable-extensions-except='+test,'--load-extension='+test]});
+ ctx=await chromium.launchPersistentContext(path.join(scratch,'localhost'),{headless:true,
+   ...(process.env.KOE_TEST_MODEL?{ignoreDefaultArgs:['--disable-background-networking','--disable-component-update']} : {}),
+   locale:"en-US",executablePath,...(process.env.KOE_RECORD_VIDEO?{recordVideo:{dir:path.join(root,'qa-video'),size:{width:1280,height:720}}}:{}),args:['--disable-extensions-except='+test,'--load-extension='+test]});
  const page=await ctx.newPage();recording=page.video();page.setDefaultTimeout(5000);await page.goto(url);await page.waitForFunction(()=>document.querySelector('video').readyState>=2);
  let worker=ctx.serviceWorkers()[0];if(!worker)worker=await ctx.waitForEvent('serviceworker',{timeout:10000});
  const result=await worker.evaluate(async url=>{const [tab]=await chrome.tabs.query({url});if(!tab)throw Error('No fixture tab');await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js']});return (await chrome.scripting.executeScript({target:{tabId:tab.id},files:['content.js']}))[0].result;},url);
@@ -24,9 +55,7 @@ async function run(){
  const translation=await worker.evaluate(async url=>{const [tab]=await chrome.tabs.query({url});return (await chrome.scripting.executeScript({target:{tabId:tab.id},func:async()=>{let out={api:typeof globalThis.Translator};if(out.api!=='undefined'){for(const to of ['zh','zz-invalid']){try{out[to]=await Translator.availability({sourceLanguage:'en',targetLanguage:to});}catch(e){out[to]=String(e);}}}return out;}}))[0].result;},url);
  console.log('TRANSLATOR AVAILABILITY',translation);
 
- const cdp=await ctx.newCDPSession(page);
- async function node(sel){const {root}=await cdp.send('DOM.getDocument',{depth:-1,pierce:true});const find=n=>n.shadowRoots?.find(r=>r.shadowRootType==='closed')||n.children?.map(find).find(Boolean);const shadow=find(root);assert(shadow,'closed shadow not found');const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:shadow.nodeId,selector:sel});assert(nodeId,sel);return (await cdp.send('DOM.resolveNode',{nodeId})).object.objectId}
- async function call(sel,fn,args=[]){const objectId=await node(sel);const r=await cdp.send('Runtime.callFunctionOn',{objectId,functionDeclaration:fn,arguments:args.map(value=>({value})),returnByValue:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value}
+ const call=await panelAccess(ctx,page);
  if(process.env.KOE_RECORD_VIDEO)await new Promise(r=>setTimeout(r,900));
  await call('#target','function(v){this.value=v;this.dispatchEvent(new Event("change",{bubbles:true}));}', ['1']);
  if(process.env.KOE_RECORD_VIDEO)await new Promise(r=>setTimeout(r,900));
@@ -160,7 +189,7 @@ async function run(){
  const noCaptions=await worker.evaluate(async url=>{const [tab]=await chrome.tabs.query({url});return (await chrome.scripting.executeScript({target:{tabId:tab.id},files:['content.js']}))[0].result;},url);
  assert.equal(noCaptions.ok,false);assert.match(noCaptions.reason,/No visible video|No accessible subtitle/);
  console.log('PASS captionless video returns a clear unsupported result; no audio capture');
- console.log('PASS real extension scripts, closed-shadow UI, native tracks + seek, minimize/reopen, native restoration; QA-only loopback host grant, not production activeTab click.');
+ console.log('PASS real extension scripts, closed-shadow UI, native tracks + seek, minimize/reopen, native restoration; QA-only loopback host grant for the coexistence and fullscreen tests.');
  }finally{
    try {
      const recordedPath=recording?await recording.path():null;

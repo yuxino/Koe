@@ -82,3 +82,13 @@ test('a YouTube video alone does not imply captions are available',()=>{
   const adapter=C.youtubeAdapter({querySelector:()=>player},'youtube.com');
   assert.equal(adapter.problem(),'missing');
 });
+
+test("setup copy stays honest during a warm start, partial progress and a pending create",()=>{
+  const en=text=>text;
+  assert.match(C.packNotice("downloadable",en),/if needed/);
+  assert.match(C.packNotice("downloading",en),/preparing/);
+  assert.doesNotMatch(C.packProgress(0,en),/download|0%/i);
+  assert.match(C.packProgress(0.46,en),/46%/);
+  assert.doesNotMatch(C.packProgress(0.998,en),/100%/);
+  assert.equal(C.packProgress(1,en),"Starting translation…");
+});

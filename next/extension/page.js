@@ -7,9 +7,9 @@
   };
   const errors = {
     unsupported:t("Local translation needs a supported desktop Chrome on a secure page.","请在支持本地翻译的桌面 Chrome 中打开安全网页。"),
-    unavailable:t("This language pair isn’t available. Choose another in Koe.","本机不支持这组语言，请在 Koe 中换一组。"),
+    unavailable:t("This pair isn’t available right now. Retry or change languages in Koe.","这组语言暂时不可用。请重试或在 Koe 中更换语言。"),
     activation:t("Start local translation from this page.","请在网页上点击开始翻译。"),
-    download:t("Language pack download failed. Check your connection and disk space.","语言包下载失败，请检查网络和磁盘空间。"),
+    download:t("Chrome couldn’t prepare translation. Check your connection and free space.","Chrome 未能准备好翻译。请检查网络和可用空间。"),
     check:t("Can’t check the language pack.","暂时无法检查语言包。")
   };
 
@@ -171,8 +171,7 @@
         const ready = await translator.prepare(from, to, progress => {
           if (active && attempt === setupAttempt && Number.isFinite(progress)) {
             watch();
-            const percent = Math.round(progress * 100) + "%";
-            message(t("Downloading language pack · ","正在下载语言包 · ") + percent);
+            message(globalThis.KoeNativeCore.packProgress(progress, t));
           }
         }, allowDownload);
         if (!ready || !active || attempt !== setupAttempt) return;
@@ -182,8 +181,8 @@
       } catch (error) {
         if (!active || attempt !== setupAttempt) return;
         if (error.code === "confirm") {
-          message(languages[from] + " → " + languages[to] + t(" needs a language pack."," 需要浏览器语言包。"),
-            t("Download and translate","下载并翻译"), () => prepare(true));
+          message(languages[from] + " → " + languages[to] + " · " + globalThis.KoeNativeCore.packNotice(error.state,t),
+            t("Start translation","开始翻译"), () => prepare(true));
         } else {
           message(errors[error.code] || t("Translation couldn’t start.","暂时无法启动翻译。"),
             t("Try again","重试"), () => prepare());

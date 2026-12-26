@@ -7,7 +7,7 @@ const content = fs.readFileSync(require.resolve("../extension/content.js"), "utf
 
 // Run the shipped panel and adapter. Only the DOM, animation clock and browser
 // model are fakes. Model replies can arrive before the next caption poll.
-async function session() {
+async function session({configure, observeSetup} = {}) {
   const elements = {}, jobs = [], writes = [];
   let caption;
   class Element extends EventTarget {
@@ -17,6 +17,7 @@ async function session() {
     setAttribute(key, value) {
       this[key] = value;
       if (key === "id") elements[value] = this;
+      if (key === "class" && value === "status") elements.status = this;
       if (key === "class" && value === "caption") caption = this;
       if (key === "class" && value.split(" ").includes("secondary")) {
         Object.defineProperty(this, "textContent", {
@@ -47,7 +48,7 @@ async function session() {
   const win = new EventTarget();
   let now = 200, frame;
   const page = {
-    document, navigator: {language: "en"}, innerHeight: 800, AbortController, URL, URLSearchParams,
+    setTimeout, clearTimeout, document, navigator: {language: "en"}, innerHeight: 800, AbortController, URL, URLSearchParams,
     location: new URL("https://www.youtube.com/watch?v=abcdefghijk"),
     addEventListener: win.addEventListener.bind(win), removeEventListener: win.removeEventListener.bind(win),
     getComputedStyle: () => ({visibility: "visible"}),
@@ -60,6 +61,7 @@ async function session() {
       create: async () => ({translate: text => new Promise(resolve => jobs.push({text, resolve}))})
     }
   };
+  configure?.(page);
   page.window = document.defaultView = page;
   cue.ownerDocument = document;
   assert.equal(vm.runInNewContext(content, page).adapter, "youtube-visible-cc");
@@ -68,6 +70,7 @@ async function session() {
     select.dispatchEvent(new Event("change"));
   }
   await flush();
+  if (observeSetup) return {elements, page, jobs, writes};
   assert.equal(elements.translate.disabled, false);
   elements.translate.dispatchEvent(new Event("click"));
   await flush();
@@ -308,4 +311,42 @@ test("a second hidden interval cannot count towards the same-CC wait", async () 
   await flush();
   assert.equal(s.writes.at(-1), "");
   await s.checkNextCue();
+});
+
+test("the captions panel does not claim a new download for a cached pair on a new site", async () => {
+  for (const language of ["en","zh-CN"]) {
+    const {elements,page,jobs}=await session({observeSetup:true,configure(win){
+      win.navigator.language=language;
+      win.Translator.availability=async()=>"downloadable";
+    }});
+    assert.equal(jobs.length,0);
+    assert.match(elements.status.textContent,/if needed|需要时/);
+    assert.match(elements.translate.textContent,/^(Start translation|开始翻译)$/);
+    elements.translate.dispatchEvent(new Event("click"));
+    await flush();
+    assert.equal(jobs.length,1);
+    assert.match(elements.status.textContent,/translation ready|翻译已开启/);
+    page.KoeNativeSession.stop();
+  }
+});
+
+test("a stalled caption check can be retried without letting the old check change the controls", async () => {
+  let slow, resume, checks=0;
+  const {elements,page}=await session({observeSetup:true,configure(win){
+    win.setTimeout=fn=>{slow=fn;return 123;};
+    win.clearTimeout=()=>{slow=null;};
+    win.Translator.availability=()=>++checks===1 ? new Promise(resolve=>{resume=resolve;}) : Promise.resolve("available");
+  }});
+  assert.ok(elements.translate.disabled);
+  slow();
+  assert.equal(elements.translate.textContent,"Check again");
+  elements.translate.dispatchEvent(new Event("click"));
+  await flush();
+  resume("unavailable");
+  await flush();
+  assert.equal(checks,2);
+  assert.equal(elements.translate.textContent,"Start translation");
+  assert.equal(elements.translate.disabled,false);
+  assert.equal(slow,null);
+  page.KoeNativeSession.stop();
 });

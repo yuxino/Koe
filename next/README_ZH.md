@@ -1,21 +1,21 @@
 <img src="artwork/koe.png" width="120" height="120" alt="Koe">
 
-# Koe Beta 0.2.0
+# Koe Beta 0.2.1
 
 读网页时对照原文和译文，看视频时加一条现成字幕或本地译文。这个版本在 [草稿 PR #2](https://github.com/yuxino/Koe/pull/2) 的 `next/` 里，与 Koe 1.9.6 和 Helper 分开使用。
 
 ## 免安装体验
 
-**网页**　在 `next/` 中运行 `node scripts/build-reader-demo.cjs`，打开 `dist/Koe-Reading-0.2.0.html`。点「打开双语示例」看预写的中英文对照，试着改写观察记录、再添一条笔记，按 Alt + J 切回原文。点「用 Chrome 本机翻译」才会使用可用的浏览器模型。两种方式都用扩展里的阅读代码。
+**网页**　在 `next/` 中运行 `node scripts/build-reader-demo.cjs`，打开 `dist/Koe-Reading-0.2.1.html`。点「打开双语示例」看预写的中英文对照，试着改写观察记录、再添一条笔记，按 Alt + J 切回原文。点「用 Chrome 本机翻译」才会使用可用的浏览器模型。两种方式都用扩展里的阅读代码。
 
 **字幕**　运行 `node scripts/build-demo.cjs`，双击生成的 `dist/Koe-Beta-Try.html`。点「打开字幕」，第二条选「简体中文」，把进度拖到 2.6 秒。六秒原创无声短片、两条 WebVTT 字幕和扩展的字幕脚本都在文件里，断网也能看双语字幕。这个页面只能体验自带短片。
 
 ## 在其他网页上使用
 
-1. 运行 `npm run package:preview`。把 `dist/Koe-Beta-0.2.0.zip` 解压到新文件夹。在允许加载未打包扩展的 Chromium 浏览器里选择含 `manifest.json` 的目录。请保留原来的 Koe 和设置。
+1. 运行 `npm run package:preview`。把 `dist/Koe-Beta-0.2.1.zip` 解压到新文件夹。在允许加载未打包扩展的 Chromium 浏览器里选择含 `manifest.json` 的目录。请保留原来的 Koe 和设置。
 2. 在桌面 Chrome 打开一篇文章，点工具栏里的「Koe Beta → 网页翻译」，确认语言后点「翻译网页」。也可运行 `npm run fixture` 后打开[本地测试文章](http://127.0.0.1:8774/reading.html)。扩展仅使用 `activeTab` 和 `scripting` 两项权限。
 3. 体验字幕时，打开终端显示的本机地址，点「视频字幕 → 在当前页打开字幕」。选原文和第二条字幕。点「收起」保留字幕，点「停止 Koe」恢复原生轨道。卸载时只移除「Koe Beta」。
-4. 试本地翻译时，先选目标语言。浏览器缺少语言包时，点「下载并翻译」才开始下载。取消准备会终止本次请求，后续下载与缓存由浏览器管理。浏览器或语言组合不支持时，可以继续看原有字幕。
+4. 试本地翻译时，先选目标语言。若出现提示，点「开始翻译」。Chrome 在新网站上可能再次询问，已有语言包也会出现这个提示。必要时浏览器会联网下载。显示进度不代表翻译已启动。取消准备会终止本次请求，后续下载与缓存由浏览器管理。浏览器或语言组合不支持时，可以继续看原有字幕。
 
 无需付费 API、登录、麦克风或录音，没有云翻译。模型会译错词，实测曾把 caption 译成“标题”。浏览器语言为中文时显示简体中文，其他语言显示英文。
 

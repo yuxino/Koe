@@ -1,22 +1,22 @@
 <img src="artwork/koe.png" width="120" height="120" alt="Koe">
 
-# Koe Beta 0.2.0
+# Koe Beta 0.2.1
 
 Read web pages in two languages and watch video with a second caption track or a local translation. The [draft](https://github.com/yuxino/Koe/pull/2) lives under `next/` and runs independently of Koe 1.9.6 and Helper.
 
 ## Try it without installing anything
 
-**Web pages.** Run `node scripts/build-reader-demo.cjs` and open `dist/Koe-Reading-0.2.0.html`. Choose **Open bilingual sample** for a hand-written English–Chinese example. Change an observation, add a note and press Alt + J to check the original. **Use Chrome translation** runs the browser model if available. Both routes use the extension's reading code.
+**Web pages.** Run `node scripts/build-reader-demo.cjs` and open `dist/Koe-Reading-0.2.1.html`. Choose **Open bilingual sample** for a hand-written English–Chinese example. Change an observation, add a note and press Alt + J to check the original. **Use Chrome translation** runs the browser model if available. Both routes use the extension's reading code.
 
 **Subtitles.** Run `node scripts/build-demo.cjs` and open `dist/Koe-Beta-Try.html`. The file contains the same caption scripts as the extension, an original six-second silent video and two WebVTT tracks. Click **Open subtitles**, choose **简体中文** as the second track and seek to 2.6 seconds. Both tracks work offline. This file does not test the browser toolbar or access to other sites.
 
 ## Try the extension
 
-1. Run `npm run package:preview`. Extract `dist/Koe-Beta-0.2.0.zip` into a new folder. In a Chromium browser that permits unpacked extensions, load the folder containing `manifest.json`. Keep any existing Koe installation and its files separate.
+1. Run `npm run package:preview`. Extract `dist/Koe-Beta-0.2.1.zip` into a new folder. In a Chromium browser that permits unpacked extensions, load the folder containing `manifest.json`. Keep any existing Koe installation and its files separate.
 2. Open an article in desktop Chrome and click **Koe Beta → Web page**. Check the languages and choose **Translate page**. For a local example, run `npm run fixture` and open [the reading fixture](http://127.0.0.1:8774/reading.html). Only `activeTab` and `scripting` are requested.
 3. For video, open the printed loopback URL and choose **Subtitles → Open subtitles on this tab**.
    Select the original and optional second subtitle track. **Hide** collapses the controls. **Stop Koe** restores the native track modes. To uninstall, remove only **Koe Beta** from the Extensions page.
-4. To try translation, choose a different target language. The browser checks for a language pack first. A missing pack requires **Download and translate**. Cancelling stops Koe's request. The browser controls any continuing download and its cache. If the browser or language pair is unsupported, use the original tracks.
+4. To try translation, choose a different target language. If prompted, choose **Start translation**. Chrome can ask for confirmation on a new site even when a pack is cached. It may download a pack if needed. A progress indicator alone does not mean the model is ready. Cancelling stops Koe's request. The browser controls any continuing download and its cache. If the browser or language pair is unsupported, use the original tracks.
 
 No paid API, sign-in, microphone, audio recording or remote translation service. Model quality varies. The browser once translated “caption” as “标题” in our test. The panel and popup use Simplified Chinese for Chinese browser locales and English otherwise.
 

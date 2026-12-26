@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Koe Beta",
   "description": "Translate web pages and video captions on device. Read both languages or switch back to the original. No API key or recording.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "permissions": [
     "activeTab",
     "scripting"

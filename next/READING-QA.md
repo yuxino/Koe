@@ -58,3 +58,13 @@ node scripts/build-reader-demo.cjs
 - 再手测时，可在支持 [Chrome Translator API](https://developer.chrome.com/docs/ai/translator-api) 的桌面浏览器打开安全网页，确认语言包，选中一句后启动 Koe。滚动、切换三种模式、改词、还原并核对链接。首装下载与已缓存的语言包要分开测。
 - [首轮扩展 CI](https://github.com/yuxino/Koe/actions/runs/51883896580) 中，Chrome 返回英译中语言包可下载。另在本地 Headless Shell 中点击「用 Chrome 本机翻译」，浏览器暴露了接口，等了 33 秒仍未就绪。网页阅读工具现在连续 12 秒没收到进度就提供重试，用户也可继续等。慢速下载不会被自动中断。
 - 本轮未在真实用户配置中走完 Chrome 语言包首次下载与网页推理。免安装示例默认使用人工预写文本，需点第二个按钮才使用 Chrome 模型。上述独立模型的例子和脚本对照不能证明任意网站或语种的准确率。
+
+## 0.2.1 复核 · 从 Chrome 工具栏启动
+
+[Chrome 官方说明](https://developer.chrome.com/docs/ai/translator-api) 提到，为了保护隐私，不同网站首次创建翻译器前，同一语言对可能再次返回 `downloadable`。这个状态不能单独证明用户需要重新下载。网页和字幕现在使用「开始翻译」和按需下载说明，进度走完后等创建成功才进入翻译状态。字幕的语言检查卡住时，可以重新检查，旧请求稍后返回也不会覆盖新状态。
+
+1. [Chrome 工具栏测试接口](https://developer.chrome.com/blog/debug-extensions-puppeteer-devtools-agents) 会触发本次操作的 `activeTab` 授权。只调 `chrome.action.openPopup()` 时，正式扩展能显示弹窗，却无法注入测试页。现用 `Extensions.triggerAction` 在一次性测试配置中打开正式扩展，再操作弹窗里的按钮。正式清单没有站点授权和测试后台。另一个副本只在本机页面上做共存和全屏测试。
+2. Chrome for Testing 159.0.8154.6 在本机文章和在线 MDN 文档上实测选段、开启及恢复。MDN 原段和链接恢复后逐字一致。视频从相同工具栏入口启动，跳到 2.6 秒，双轨显示，关闭后原轨道模式恢复。以上检查无需模型输出。
+3. 在当前 Linux 测试机的全新配置中，Chrome 159.0.8154.112 返回 `downloadable`，点击后 12 秒看到重试提示，等待 90 秒仍没读到中文。161.0.8219.4 在此环境返回 `unavailable`。旧版 147 的视频翻译准备也曾超时。这些结果只代表对应测试环境。
+4. 本地执行 `npm run qa:extension` 只验收入口。设 `KOE_TEST_READER=1` 要求全新配置真实产出中文，不能使用固定回包或第二条字幕替代。可加 `KOE_TEST_MDN=1` 检查第二个网站。需要联网，Chrome 可能下载语言包。若语言对不可用或超时，严格模式会失败。
+5. GitHub Actions 的临时浏览器会尝试原生翻译。若组件服务不可用，日志会显示 `NATIVE MODEL UNVERIFIED` 警告，其他回归仍继续。只有 `NATIVE ARTICLE`、`NATIVE DYNAMIC`、`NATIVE SUBTITLE` 和在线 MDN 的独立输出检查才能证明对应场景已拿到译文。设 `KOE_TEST_READER=0` 可关闭在线探测。

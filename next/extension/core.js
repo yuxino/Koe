@@ -70,6 +70,19 @@
     return () => { if (track.mode === mode) track.mode = original; };
   }
   const setHidden=track=>setMode(track,"hidden");
+  // Chrome masks the per-site installation state. Even a cached pair can
+  // report "downloadable", and an immediate progress event can be 0 or 1.
+  function packNotice(state, t) {
+    return state === "downloading"
+      ? t("Chrome is preparing the language pack.","Chrome 正在准备语言包。")
+      : t("Chrome may download a language pack if needed.","Chrome 会在需要时下载语言包。");
+  }
+  function packProgress(progress, t) {
+    if (progress >= 1) return t("Starting translation…","正在启动翻译…");
+    if (!(progress > 0)) return t("Preparing on this device…","正在本机准备…");
+    return t("Preparing language pack · ","正在准备语言包 · ") +
+      Math.min(99, Math.round(progress * 100)) + "%";
+  }
   function createLocalTranslator(api, maxEntries=128) {
     let engine = null, preparing=null, epoch=0, cache=new Map(), pending=new Map();
     function dispose() {
@@ -107,7 +120,9 @@
         catch { if (current!==epoch) return false; throw failure("check","Could not check language packs"); }
         if (current !== epoch) return false;
         checked(state);
-        if (state!=="available" && !allowDownload) throw failure("confirm","Confirm the language pack download");
+        if (state!=="available" && !allowDownload) {
+          throw Object.assign(failure("confirm","Confirm local translation"), {state});
+        }
         const controller=new AbortController();
         preparing=controller;
         try {
@@ -150,7 +165,7 @@
     };
   }
   // Versioned global shared only within the extension's isolated world.
-  const api={language,isCaption,trackLabel,chooseVideo,youtubeAdapter,cueText,setHidden,setMode,createLocalTranslator};
+  const api={language,isCaption,trackLabel,chooseVideo,youtubeAdapter,cueText,setHidden,setMode,createLocalTranslator,packNotice,packProgress};
   globalThis.KoeNativeCore=Object.freeze(api);
   if (typeof module !== "undefined") module.exports=api;
 })();

@@ -87,13 +87,30 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
     same:t("Choose a language different from the original.","请选择与原文不同的语言。"),
     invalid:t("Choose the language of the original captions.","请先选择原文字幕的语言。"),
     check:t("Couldn’t check the language pack. Try again.","暂时无法检查语言包，请重试。"),
-    download:t("The pack didn’t download. Check your connection and free space, then retry.","语言包下载失败。请检查网络和可用空间后重试。"),
+    download:t("Chrome couldn’t prepare translation. Check your connection and free space.","Chrome 未能准备好翻译。请检查网络和可用空间。"),
     activation:t("Click again to allow the browser to start translation.","请再点一次，让浏览器启动本地翻译。"),
     start:t("Translation didn’t start. Retry or keep watching with the original captions.","翻译未启动。可以重试，或继续看原字幕。")
   };
   let restore=[],cleanup=[],active=true,isLocal=false,isPreparing=false,frame=0,revision=0;
   let latestOriginal="",latestTranslation="",translationBusy=false,generation=0,attemptedRevision=-1;
-  let nativeOnly=false,checking=false,packState=null;
+  let nativeOnly=false,checking=false,packState=null,slowTimer;
+  function clearSlow() {
+    if (slowTimer !== undefined) clearTimeout(slowTimer);
+    slowTimer=undefined;
+  }
+  function watchSetup(current) {
+    clearSlow();
+    slowTimer=setTimeout(()=>{
+      if (!active || current!==generation) return;
+      if (checking) {
+        translate.disabled=false;
+        translate.textContent=t("Check again","重新检查");
+        status.textContent=t("Chrome hasn’t responded. Wait or check again.","Chrome 暂时没有响应，可以继续等或重新检查。");
+      } else if (isPreparing) {
+        status.textContent=t("Still preparing. You can wait or cancel and keep the original captions.","仍在准备。可继续等，或取消准备并保留原字幕。");
+      }
+    },12000);
+  }
   const translator=C.createLocalTranslator(globalThis.Translator);
   function listen(node,event,fn) {
     node.addEventListener(event,fn);
@@ -106,6 +123,7 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
     if (node.hidden!==!text) node.hidden=!text;
   }
   function resetTranslation() {
+    clearSlow();
     generation++; isLocal=false; isPreparing=false; checking=false;
     translator.dispose(); latestOriginal=""; latestTranslation=""; translationBusy=false; attemptedRevision=-1;
     translate.disabled=false; translate.textContent=startLabel;
@@ -127,6 +145,7 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
     }
     if (!sourceLanguage()) {failure({code:"invalid"});return;}
     checking=true; translate.disabled=true;
+    watchSetup(current);
     status.textContent=t("Checking language pack…","正在检查语言包…");
     try {
       const state=await translator.check(sourceLanguage(),local.value);
@@ -136,12 +155,12 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
       if (state==="available") {
         status.textContent=t("Ready on this device. Captions stay here.","本机已有语言包，字幕只在本地处理。");
       } else {
-        translate.textContent=state==="downloadable"?t("Download and translate","下载并翻译"):t("Continue setup","继续准备");
-        status.textContent=state==="downloadable"?t("The browser needs to download a free language pack first.","首次使用需由浏览器联网下载免费语言包。"):t("The browser is downloading this language pack.","浏览器正在下载此语言包。");
+        status.textContent=C.packNotice(state,t);
       }
+      translate.textContent=startLabel;
     } catch(error) {
       if (active&&generation===current) failure(error);
-    } finally { if (generation===current) checking=false; }
+    } finally { if (generation===current) {clearSlow();checking=false;} }
   }
   function restoreTracks(){restore.splice(0).reverse().forEach(fn=>fn());}
   function applyModes() {
@@ -318,24 +337,29 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
       translate.textContent=cancelled?t("Try again","重试"):startLabel;
       return;
     }
-    if (!local.value||checking) return;
+    if (!local.value||translate.disabled) return;
+    if (checking) {resetTranslation();checkPack();return;}
     if (!packState) {checkPack();return;}
     resetTranslation();
     const session=generation;
     isPreparing=true; translate.textContent=t("Cancel preparation","取消准备");
+    watchSetup(session);
     status.textContent=t("Preparing on this device…","正在本机准备…");
     try {
       const ready=await translator.prepare(sourceLanguage(),local.value,progress=>{
         if (!active||session!==generation||!Number.isFinite(progress)) return;
-        status.textContent=progress>=1?t("Preparing translation…","正在启动翻译…"):t("Downloading language pack ","正在下载语言包 ")+Math.round(progress*100)+"%";
+        watchSetup(session);
+        status.textContent=C.packProgress(progress,t);
       },packState!=="available");
       if (!active||session!==generation||!ready) return;
+      clearSlow();
       target.value=""; applyModes();
       packState="available"; isLocal=true; isPreparing=false; revision++;
       status.textContent=t("Local translation ready. Captions stay on this device.","本地翻译已开启，字幕只在本机处理。");
       translate.textContent=t("Stop local translation","停止翻译"); tick();
     } catch(error) {
       if (!active||session!==generation) return;
+      clearSlow();
       isPreparing=false;
       if (error.code==="confirm") {checkPack();return;}
       if (error.code==="check") packState=null;

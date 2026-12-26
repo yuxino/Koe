@@ -151,9 +151,10 @@ async function scopeAndDownload(browser) {
     getSelection().setBaseAndExtent(text,0,text,text.length);
   });
   await start({scope:"selection"});
-  await p.getByRole("button",{name:"下载并翻译"}).waitFor();
+  await p.getByRole("button",{name:"开始翻译"}).waitFor();
+  assert.match(await p.locator(".detail").innerText(), /需要时下载语言包/);
   assert.equal(await p.evaluate(() => window.created),0);
-  await click("下载并翻译");
+  await click("开始翻译");
   await waitForCount(p,1);
   assert.equal(await p.locator("#intro " + line).count(),1);
   assert.equal(await p.evaluate(() => window.log.length),1);
