@@ -20,16 +20,16 @@ fs.writeFileSync(path.join(test,'manifest.json'),JSON.stringify(manifest));fs.wr
 const mime={'.html':'text/html','.mp4':'video/mp4','.vtt':'text/vtt','.webp':'image/webp'};
 const server=http.createServer((req,res)=>{const p=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname);if(!p.startsWith(path.join(root,'fixture')+'/')||!fs.existsSync(p)){res.writeHead(404);return res.end()}const b=fs.readFileSync(p);res.setHeader('Accept-Ranges','bytes');res.setHeader('Content-Type',mime[path.extname(p)]||'application/octet-stream');const m=/bytes=(\d+)-(\d*)/.exec(req.headers.range||'');if(m){const start=Number(m[1]),end=m[2]?Math.min(Number(m[2]),b.length-1):b.length-1;res.writeHead(206,{'Content-Range':'bytes '+start+'-'+end+'/'+b.length,'Content-Length':end-start+1});res.end(b.subarray(start,end+1))}else{res.setHeader('Content-Length',b.length);res.end(b)}});
 const idFor=p=>crypto.createHash('sha256').update(p).digest('hex').slice(0,32).replace(/[0-9a-f]/g,x=>String.fromCharCode(97+parseInt(x,16)));
-async function panelAccess(ctx,page){
+async function panelAccess(ctx,page,preferReader=true){
  const cdp=await ctx.newCDPSession(page);
  async function node(sel){
    const {root}=await cdp.send('DOM.getDocument',{depth:-1,pierce:true});
    const find=(n,readerOnly)=>{
      const shadow=n.shadowRoots?.find(r=>r.shadowRootType==='closed');
-     if(shadow && (!readerOnly || n.attributes?.includes('data-koe-reader')))return shadow;
+     if(shadow && Boolean(n.attributes?.includes('data-koe-reader'))===readerOnly)return shadow;
      for(const child of n.children||[]){const result=find(child,readerOnly);if(result)return result;}
    };
-   const shadow=find(root,true)||find(root,false);assert(shadow,'closed shadow not found');
+   const shadow=find(root,preferReader)||find(root,!preferReader);assert(shadow,'closed shadow not found');
    const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:shadow.nodeId,selector:sel});
    assert(nodeId,sel);return (await cdp.send('DOM.resolveNode',{nodeId})).object.objectId;
  }
@@ -72,7 +72,7 @@ async function run(){
  const translation=await worker.evaluate(async url=>{const [tab]=await chrome.tabs.query({url});return (await chrome.scripting.executeScript({target:{tabId:tab.id},func:async()=>{let out={api:typeof globalThis.Translator};if(out.api!=='undefined'){for(const to of ['zh','zz-invalid']){try{out[to]=await Translator.availability({sourceLanguage:'en',targetLanguage:to});}catch(e){out[to]=String(e);}}}return out;}}))[0].result;},url);
  console.log('TRANSLATOR AVAILABILITY',translation);
 
- const call=await panelAccess(ctx,page);
+ const call=await panelAccess(ctx,page,false);
  if(process.env.KOE_RECORD_VIDEO)await new Promise(r=>setTimeout(r,900));
  await call('#target','function(v){this.value=v;this.dispatchEvent(new Event("change",{bubbles:true}));}', ['1']);
  if(process.env.KOE_RECORD_VIDEO)await new Promise(r=>setTimeout(r,900));
@@ -96,6 +96,72 @@ async function run(){
  assert.ok(reading?.ok);
  await page.locator('h1 [data-koe-line]').waitFor();
  assert.match(await page.locator('h1 [data-koe-line]').innerText(),/测试/);
+ // Capture the actual keydown so the test can inspect cancellation after dispatch.
+ await page.evaluate(()=>{
+   window.addEventListener('keydown',e=>{window.lastKey=e;},true);
+   const input=document.createElement('input');
+   input.id='typing';
+   document.body.append(input);
+   input.focus({preventScroll:true});
+ });
+ async function press(key,handled){
+   await page.keyboard.press(key);
+   assert.deepEqual(await page.evaluate(()=>[window.lastKey.code,window.lastKey.defaultPrevented]),
+     ['Key'+key.slice(-1).toUpperCase(),handled],key);
+ }
+ async function checkLines(both){
+   const [target,original,second]=await call('.secondary',`function(){
+     const root=this.getRootNode(), first=root.querySelector('.original');
+     return [root.querySelector('#target').value,!first.hidden&&first.textContent,!this.hidden&&this.textContent];
+   }`);
+   assert.equal(target,'1');
+   assert.match(original,/learning/);
+   if(both)assert.match(second,/学习/);
+   else assert.equal(second,false);
+ }
+ await press('Alt+l',false);
+ await page.evaluate(()=>document.querySelector('#typing').remove());
+ await call('#target','function(){this.focus()}');
+ await press('Alt+l',false);
+ await call('#target','function(){this.blur()}');
+ const reader=await panelAccess(ctx,page);
+ await reader('.edit','function(){this.click()}');
+ await reader('.fields input','function(){this.focus()}');
+ await press('Alt+l',false);
+ await page.keyboard.press('Escape');
+ await press('Alt+k',false);
+ await press('c',false);
+ assert.ok(await page.evaluate(()=>{
+   const event=flags=>new KeyboardEvent('keydown',{bubbles:true,cancelable:true,altKey:true,code:'KeyL',key:'l',...flags});
+   const consumed=event({});
+   consumed.preventDefault();
+   document.body.dispatchEvent(consumed);
+   return [{repeat:true},{isComposing:true},{keyCode:229},{shiftKey:true},{ctrlKey:true},{metaKey:true}]
+     .every(flags=>document.body.dispatchEvent(event(flags)));
+ }));
+ await checkLines(true);
+ const initialTop=await call('.original','function(){return this.getBoundingClientRect().top}');
+ await call('#minimize','function(){this.click()}');
+ const toggle=await call('#toggle',`function(){
+   const r=this.getBoundingClientRect();
+   return this.getRootNode().querySelectorAll('#toggle').length===1 && r.width && r.height &&
+     [r.left+r.width/2,r.top+r.height/2];
+ }`);
+ assert.ok(toggle,'a single second-line button stays visible with settings folded');
+ await page.mouse.click(...toggle);
+ assert.equal(await call('.original','function(){return this.getBoundingClientRect().top}'),initialTop);
+ await call('#reopen','function(){this.click()}');
+ await checkLines(false);
+ await page.keyboard.press('Alt+j');
+ assert.equal(await page.locator('h1 [data-koe-line]').count(),0);
+ await checkLines(false);
+ await press('Alt+l',true);
+ await checkLines(true);
+ assert.equal(await page.locator('h1 [data-koe-line]').count(),0);
+ await page.keyboard.press('Alt+j');
+ assert.match(await page.locator('h1 [data-koe-line]').innerText(),/测试/);
+ await checkLines(true);
+ console.log('PASS second-line button, independent Alt+L and Alt+J, typing and player shortcuts');
  assert.equal(await worker.evaluate(async url=>{
    const [tab]=await chrome.tabs.query({url});
    return (await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>{
@@ -123,6 +189,11 @@ async function run(){
        assert.match(cues[0],/learning/);
        assert.match(cues[1],/学习/);
        assert.equal(await call('.caption','function(){return this.hidden}'),true);
+       const modes=()=>page.evaluate(()=>[...document.fullscreenElement.textTracks].map(t=>t.mode));
+       await press('Alt+l',true);
+       assert.deepEqual(await modes(),['showing','hidden']);
+       await press('Alt+l',true);
+       assert.deepEqual(await modes(),['showing','showing']);
      }else{
        assert.equal(await call('.panel','function(){const r=this.getBoundingClientRect();return this.getRootNode().host===document.elementFromPoint(r.left+20,r.top+20)}'),true);
        assert.match(await call('.original','function(){return this.innerText}'),/learning/);
@@ -133,6 +204,7 @@ async function run(){
      await page.waitForFunction(()=>!document.fullscreenElement&&document.documentElement.lastElementChild.localName==='div'&&[...document.querySelector('video').textTracks].every(t=>t.mode==='hidden'));
    }
    assert.deepEqual(await page.evaluate(()=>[...document.querySelector('video').textTracks].map(t=>t.mode)),['hidden','hidden']);
+   await checkLines(true);
    console.log('PASS fullscreen enter and return:',selector);
  }
  // A source-track switch must not reveal the previous native default CC.
@@ -140,6 +212,8 @@ async function run(){
  assert.deepEqual(await page.evaluate(()=>[...document.querySelector('video').textTracks].map(t=>t.mode)),['hidden','hidden']);
  assert.match(await call('.original','function(){return this.textContent}'),/学习/);
  assert.equal(await call('.secondary','function(){return this.hidden}'),true);
+ assert.equal(await call('#toggle','function(){return this.hidden}'),true);
+ await press('Alt+l',false);
  await page.screenshot({path:'extension-original-only.png'});
  if(process.env.KOE_RECORD_VIDEO)await new Promise(r=>setTimeout(r,1100));
  await call('#source','function(v){this.value=v;this.dispatchEvent(new Event("change",{bubbles:true}));}', ['0']);
@@ -199,6 +273,7 @@ async function run(){
  await call('#reopen','function(){this.click()}');assert.equal(await call('.panel','function(){return this.hidden}'),false);
  if(process.env.KOE_RECORD_VIDEO)await new Promise(r=>setTimeout(r,700));
  await call('.close','function(){this.click()}');
+ await press('Alt+l',false);
  assert.deepEqual(await page.evaluate(()=>[...document.querySelector('video').textTracks].map(t=>t.mode)),['showing','disabled']);
  if(process.env.KOE_RECORD_VIDEO)await new Promise(r=>setTimeout(r,900));
  // A captionless video must fail clearly rather than silently invoke ASR.

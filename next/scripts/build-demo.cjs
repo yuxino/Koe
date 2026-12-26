@@ -61,7 +61,7 @@ button:focus-visible{outline:3px solid #7655c0;outline-offset:3px}
   </section>
   <aside>
     <h2 data-zh="先看双语字幕">Try both tracks</h2>
-    <p data-zh="打开字幕，选择简体中文作为第二轨。播放或拖动进度条，看两行字幕一起切换。">Open subtitles and pick 简体中文 as the second track. Play or seek to see both lines change together.</p>
+    <p data-zh="打开字幕，第二条选「简体中文」。按 Alt + L（Mac 上用 ⌥ L）只看原文，再按一次核对中文。收起面板后也能切换。">Open subtitles and pick 简体中文 as the second track. Press Alt + L (⌥ L on Mac) to hide the second line. Press again to check your answer, even with settings closed.</p>
     <h2 data-zh="想试试本地翻译？">Try local translation</h2>
     <p data-zh="如果浏览器支持本地翻译，在面板里选好语言后手动开始。首次使用可能需要联网下载语言包。内置的两条字幕可离线使用。">If your browser supports local translation, pick a language and start it in the panel. First use may require a language pack download. Both included tracks work offline.</p>
   </aside>

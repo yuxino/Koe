@@ -1,18 +1,18 @@
 <img src="artwork/koe.png" width="120" height="120" alt="Koe">
 
-# Koe Beta 0.2.3
+# Koe Beta 0.2.4
 
 Read web pages in two languages and watch video with a second caption track or a local translation. The [draft](https://github.com/yuxino/Koe/pull/2) lives under `next/` and runs independently of Koe 1.9.6 and Helper.
 
 ## Try it without installing anything
 
-**Web pages.** Run `node scripts/build-reader-demo.cjs` and open `dist/Koe-Reading-0.2.3.html`. Choose **Open bilingual sample** for a hand-written English–Chinese example. Change an observation, add a note and press Alt + J to check the original. **Use Chrome translation** runs the browser model if available. Both routes use the extension's reading code.
+**Web pages.** Run `node scripts/build-reader-demo.cjs` and open `dist/Koe-Reading-0.2.4.html`. Choose **Open bilingual sample** for a hand-written English–Chinese example. Change an observation, add a note and press Alt + J to check the original. **Use Chrome translation** runs the browser model if available. Both routes use the extension's reading code.
 
 **Subtitles.** Run `node scripts/build-demo.cjs` and open `dist/Koe-Beta-Try.html`. The file contains the same caption scripts as the extension, an original six-second silent video and two WebVTT tracks. Click **Open subtitles**, choose **简体中文** as the second track and seek to 2.6 seconds. Both tracks work offline. This file does not test the browser toolbar or access to other sites.
 
 ## Try the extension
 
-1. Run `npm run package:preview`. Extract `dist/Koe-Beta-0.2.3.zip` into a new folder. In a Chromium browser that permits unpacked extensions, load the folder containing `manifest.json`. Keep any existing Koe installation and its files separate.
+1. Run `npm run package:preview`. Extract `dist/Koe-Beta-0.2.4.zip` into a new folder. In a Chromium browser that permits unpacked extensions, load the folder containing `manifest.json`. Keep any existing Koe installation and its files separate.
 2. Open an article in desktop Chrome and click **Koe Beta → Web page**. Check the languages and choose **Translate page**. For a local example, run `npm run fixture` and open [the reading fixture](http://127.0.0.1:8774/reading.html). Only `activeTab` and `scripting` are requested.
 3. For video, open the printed loopback URL and choose **Subtitles → Open subtitles on this tab**.
    Select the original and optional second subtitle track. **Hide** collapses the controls. **Stop Koe** restores the native track modes. To uninstall, remove only **Koe Beta** from the Extensions page.
@@ -33,6 +33,8 @@ See [the competitor study and reading tests](READING-QA.md) for the model and br
 
 ## Video support
 
+- Choose a second track or start a local translation. Press **Alt + L** (**⌥ L** on Mac) or click **Original only**. Press again or click **Show both** to check the current line. The button stays next to Koe when you hide settings. The shortcut is separate from the reader’s Alt + J and the stable extension’s Alt + K.
+- The shortcut works when the page receives the keystroke. If a player control has focus, click the video image or use the button. While the second line is hidden, Koe keeps the translation session and skips new requests. YouTube’s own CC stays under your control.
 - If a video adds another native subtitle track while you watch, select it in **Second subtitle track**. The original selection stays in place.
 - Native HTML video captions, including a prior [Wikimedia Commons test](EGO-QA.md). On YouTube, turn on CC and choose its language in Koe. Reopen Koe when you switch videos. Only visible CC in the main player was tested, on two public lectures. This remains experimental.
 - Koe clears the overlay when the tab is hidden. When you return, it reads the current line and checks the player position again. After a seek, if YouTube still shows the previous line, the translation may pause for about half a second.

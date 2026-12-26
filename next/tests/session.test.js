@@ -20,6 +20,7 @@ async function session({configure, observeSetup, nativeTracks} = {}) {
       if (key === "class" && value === "status") elements.status = this;
       if (key === "class" && value === "caption") caption = this;
       if (key === "class" && value.split(" ").includes("secondary")) {
+        elements.secondary = this;
         Object.defineProperty(this, "textContent", {
           get: () => writes.at(-1),
           set: text => writes.push(text)
@@ -58,7 +59,7 @@ async function session({configure, observeSetup, nativeTracks} = {}) {
     KoeNativeCore: require("../extension/core.js"),
     Translator: {
       availability: async () => "available",
-      create: async () => ({translate: text => new Promise(resolve => jobs.push({text, resolve}))})
+      create: async () => ({translate: text => new Promise((resolve,reject) => jobs.push({text, resolve, reject}))})
     }
   };
   configure?.(page);
@@ -83,7 +84,11 @@ async function session({configure, observeSetup, nativeTracks} = {}) {
   await flush();
   assert.deepEqual(jobs.map(job => job.text), ["First"]);
   return {
-    video, cc, cue, page, win, jobs, document, caption, writes,
+    video, cc, cue, page, win, jobs, document, caption, writes, elements,
+    toggleLine() {
+      assert.equal(elements.toggle?.hidden, false, "the second line toggle must remain available");
+      elements.toggle.dispatchEvent(new Event("click"));
+    },
     advance() { now += 200; },
     visibility(hidden) {
       document.hidden = hidden;
@@ -106,6 +111,71 @@ async function session({configure, observeSetup, nativeTracks} = {}) {
     }
   };
 }
+
+for (const outcome of ["resolve", "reject"]) {
+  test("hiding the second line ignores a late " + outcome + " and resumes only the current YouTube cue", async () => {
+    const s = await session();
+    const original = s.page.KoeNativeSession;
+    s.toggleLine();
+    // The CC is still current when the old request settles.
+    s.jobs[0][outcome](outcome === "resolve" ? "旧句" : Error("late failure"));
+    await flush();
+    s.cue.textContent = "Skipped";
+    s.poll();
+    s.visibility(true);
+    s.cue.textContent = "Second";
+    s.visibility(false);
+    s.win.dispatchEvent(new Event("focus"));
+    await flush();
+    assert.equal(s.elements.secondary.hidden, true);
+    assert.equal(s.jobs.length, 1);
+    s.toggleLine();
+    await flush();
+    assert.deepEqual(s.jobs.map(job => job.text), ["First", "Second"]);
+    s.jobs[1].resolve("新句");
+    await flush();
+    assert.ok(!s.writes.includes("旧句"));
+    assert.equal(s.writes.at(-1), "新句");
+    assert.equal(s.page.KoeNativeSession, original);
+    original.stop();
+  });
+}
+
+test("the second line toggle keeps cached cues, respects a hidden seek and cleans up on stop", async () => {
+  const s = await session();
+  s.jobs[0].resolve("cached");
+  await flush();
+  s.toggleLine();
+  assert.equal(s.elements.secondary.hidden, true);
+  s.toggleLine();
+  await flush();
+  assert.equal(s.elements.secondary.hidden, false);
+  assert.equal(s.writes.at(-1), "cached");
+  assert.equal(s.jobs.length, 1);
+  s.toggleLine();
+  const beforeSeek = s.writes.length;
+  s.video.seeking = true;
+  s.video.currentTime = 42;
+  s.video.dispatchEvent(new Event("seeking"));
+  s.video.seeking = false;
+  s.video.dispatchEvent(new Event("seeked"));
+  s.toggleLine(); // YouTube still exposes the previous line.
+  await flush();
+  assert.equal(s.elements.secondary.hidden, true);
+  s.cue.textContent = "Second";
+  s.poll();
+  await flush();
+  assert.deepEqual(s.jobs.map(job => job.text), ["First", "Second"]);
+  s.toggleLine();
+  s.page.KoeNativeSession.stop();
+  s.jobs[1].resolve("late");
+  s.elements.toggle.dispatchEvent(new Event("click"));
+  s.win.dispatchEvent(new Event("focus"));
+  await flush();
+  assert.equal(s.page.KoeNativeSession, undefined);
+  assert.equal(s.jobs.length, 2);
+  assert.ok(!s.writes.slice(beforeSeek).some(Boolean));
+});
 
 test("an empty CC gap before a seek cannot let a cached old line flash on return", async () => {
   const s = await session();

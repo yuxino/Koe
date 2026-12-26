@@ -33,15 +33,23 @@
   }
   add(root,"style",{},`
 :host{all:initial;position:fixed;inset:0;margin:0;border:0;padding:0;width:auto;height:auto;background:transparent;z-index:2147483647;pointer-events:none;font-family:system-ui,sans-serif;color:#fff}
-.panel{position:absolute;pointer-events:auto;box-sizing:border-box;width:min(310px,calc(100vw - 24px));max-height:calc(100vh - 32px);overflow:auto;top:16px;right:12px;padding:15px 16px;border-radius:16px;background:#181724f7;color:#fbfafc;box-shadow:0 6px 30px #0003;font-size:13px;line-height:1.45}
-.title{display:flex;align-items:center;justify-content:space-between;font-size:16px}
+.panel{position:absolute;z-index:1;pointer-events:auto;box-sizing:border-box;width:min(310px,calc(100vw - 24px));max-height:calc(100vh - 32px);overflow:auto;top:16px;right:12px;padding:15px 16px;border-radius:16px;background:#181724f7;color:#fbfafc;box-shadow:0 6px 30px #0003;font-size:13px;line-height:1.45}
+.title{display:flex;align-items:center;gap:10px;font-size:16px}
+#minimize{margin-left:auto;border:0;background:transparent;color:#d6c5ff;font-size:13px;padding:4px 6px}
 label{display:block;margin:10px 0 4px;color:#dad4e6}
 select,button{font:inherit;border:1px solid #ffffff36;color:inherit;background:#312d42;border-radius:8px;padding:7px;box-sizing:border-box;cursor:pointer}
 select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c0adff;outline-offset:2px}.close{padding:1px 7px;background:transparent;font-size:18px}
-.actions{display:flex;gap:6px;margin-top:12px}.primary{background:#c9b5ff;color:#201634;font-weight:650;flex:1;border:none}
+.primary{margin-top:12px;width:100%;background:#c9b5ff;color:#201634;font-weight:650;border:none}
 :disabled{opacity:.58;cursor:default}
 .status,.notice{color:#e2daef;font-size:12px;margin-top:9px}
-#reopen{position:absolute;top:12px;right:12px;pointer-events:auto;background:#181724ef;color:#fff;border-radius:20px;padding:6px 14px}
+#toggle{display:flex;align-items:center;justify-content:space-between;width:100%;padding:8px 12px;margin-top:12px;background:#302a43;border-color:#b39bff66;color:#efe7ff;font-weight:600}
+kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radius:5px;padding:1px 5px}
+.mini{display:flex;align-items:center;position:absolute;top:12px;right:12px;background:#181724ef;border-radius:20px;pointer-events:auto;font:13px/1.45 system-ui}
+.mini button,.mini #toggle{background:transparent;border:0;border-radius:20px;padding:7px 13px;margin:0}
+.mini #toggle{position:relative;color:#dfd0ff;min-width:6em;justify-content:center}
+.mini #toggle::before{content:"";position:absolute;left:0;height:14px;width:1px;background:#ffffff38}
+.mini kbd{display:none}
+.mini button:hover,#toggle:hover,#minimize:hover{background:#453961}
 .caption{display:flex;align-items:center;flex-direction:column;gap:4px;position:absolute;transform:translateY(-100%);text-align:center;pointer-events:none;padding:0 12px;box-sizing:border-box}
 .line{font-weight:650;font-size:clamp(16px,3vw,28px);line-height:1.3;color:#fff;white-space:pre-wrap;overflow-wrap:anywhere;max-width:96%;-webkit-text-stroke:.3px #222;text-shadow:0 1px 3px #000,0 0 7px #0009}
 .secondary{font-size:clamp(15px,2.5vw,24px);color:#fff1c5}
@@ -50,6 +58,7 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
   const panel=add(root,"div",{class:"panel"});
   const title=add(panel,"div",{class:"title"});
   add(title,"strong",{},"Koe · "+t("Subtitles","字幕"));
+  const minimize=add(title,"button",{id:"minimize"},t("Hide","收起"));
   const close=add(title,"button",{class:"close","aria-label":t("Stop subtitles","停止字幕")},"×");
   const languages=[
     ["zh","简体中文"],["zh-Hant","繁體中文"],["en","English"],["ja","日本語"],
@@ -74,16 +83,20 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
   target.parentNode.hidden=tracks.length<2;
   const from=select("from",youtube?t("YouTube CC language","YouTube CC 字幕语言"):t("Original language","原文语言"),[["",t("Choose a language","选择语言")],...languages]);
   const local=select("local",t("Translate on this device","本地翻译"),[["",t("Off","关闭")],...languages]);
-  const actions=add(panel,"div",{class:"actions"});
+  const switchRow=add(panel,"div");
+  const shortcut=/Mac/.test(navigator.platform)?"⌥ L":"Alt + L";
+  const toggle=add(switchRow,"button",{id:"toggle","aria-keyshortcuts":"Alt+L"});
+  const toggleLabel=add(toggle,"span");
+  add(toggle,"kbd",{"aria-hidden":"true"},shortcut);
   const startLabel=t("Start translation","开始翻译");
-  const translate=add(actions,"button",{id:"translate",class:"primary"},startLabel);
-  const minimize=add(actions,"button",{id:"minimize"},t("Hide","收起"));
+  const translate=add(panel,"button",{id:"translate",class:"primary"},startLabel);
   const status=add(panel,"div",{class:"status",role:"status"});
   const notice=add(panel,"div",{class:"notice",role:"status"});
   const caption=add(root,"div",{class:"caption","aria-live":"off"});
   const original=add(caption,"div",{class:"line original"});
   const second=add(caption,"div",{class:"line secondary"});
-  const reopen=add(root,"button",{id:"reopen","aria-label":t("Open Koe settings","打开 Koe 设置")},"Koe");
+  const mini=add(root,"div",{class:"mini"});
+  const reopen=add(mini,"button",{id:"reopen","aria-label":t("Open Koe settings","打开 Koe 设置")},"Koe");
   reopen.hidden=true;
   const errors={
     unsupported:t("This browser can’t translate here. You can still use the video’s own captions.","当前浏览器无法在此页翻译，仍可使用视频原有的字幕。"),
@@ -97,7 +110,7 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
   };
   let restore=[],cleanup=[],active=true,isLocal=false,isPreparing=false,frame=0,revision=0;
   let latestOriginal="",latestTranslation="",translationBusy=false,generation=0,attemptedRevision=-1;
-  let nativeOnly=false,checking=false,packState=null,slowTimer;
+  let nativeOnly=false,checking=false,packState=null,slowTimer,originalOnly=false;
   function clearSlow() {
     if (slowTimer !== undefined) clearTimeout(slowTimer);
     slowTimer=undefined;
@@ -125,10 +138,44 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
   function show(node,text) {
     if (node.textContent!==text) node.textContent=text;
     if (node.hidden!==!text) node.hidden=!text;
+    if (node===second && text && caption.style.paddingBottom) caption.style.paddingBottom="";
+  }
+  function updateToggle() {
+    toggle.hidden=!isLocal && !selected(target);
+    toggleLabel.textContent=originalOnly?t("Show both","恢复双语"):t("Original only","只看原文");
+    toggle.title=toggleLabel.textContent+" · "+shortcut;
+  }
+  function fold(collapsed) {
+    panel.hidden=collapsed;
+    reopen.hidden=!collapsed;
+    (collapsed?mini:switchRow).append(toggle);
+  }
+  function switchCaptions() {
+    if (!stillWatching() || toggle.hidden) return;
+    // Invalidate replies for the previous view, keeping the engine and its cache.
+    originalOnly=!originalOnly;
+    revision++;
+    // Leave the original under the reader's eyes while the answer is hidden.
+    if (originalOnly && !caption.hidden && !original.hidden && !second.hidden) {
+      caption.style.paddingBottom=second.getBoundingClientRect().height+4+"px";
+    }
+    updateToggle();
+    if (nativeOnly) applyModes();
+    else refresh();
+  }
+  function shortcutKey(event) {
+    if (toggle.hidden || event.code!=="KeyL" || !event.altKey || event.ctrlKey || event.shiftKey ||
+        event.metaKey || event.defaultPrevented || event.repeat || event.isComposing || event.keyCode===229 ||
+        event.getModifierState?.("AltGraph") || root.activeElement?.matches("select") ||
+        event.composedPath().some(node=>node.isContentEditable ||
+          node.matches?.("input,textarea,select,[contenteditable],[role=textbox],[role=searchbox],[role=combobox]"))) return;
+    event.preventDefault();
+    switchCaptions();
   }
   function resetTranslation() {
     clearSlow();
     generation++; isLocal=false; isPreparing=false; checking=false;
+    originalOnly=false; caption.style.paddingBottom=""; updateToggle();
     translator.dispose(); latestOriginal=""; latestTranslation=""; translationBusy=false; attemptedRevision=-1;
     translate.disabled=false; translate.textContent=startLabel;
   }
@@ -174,13 +221,14 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
     const visible=tracks.filter(track=>track.mode==="showing");
     const pip=document.pictureInPictureElement===video;
     for (const track of new Set([first,secondTrack,...visible].filter(Boolean))) {
-      const native=nativeOnly && (track===first || (!pip && track===secondTrack));
+      const native=nativeOnly && (track===first || (!pip && !originalOnly && track===secondTrack));
       restore.push(C.setMode(track,native?"showing":"hidden"));
     }
   }
   function applyTracks() {
-    revision++; resetTranslation();
+    revision++;
     if (source.value===target.value) target.value="";
+    resetTranslation();
     for (const option of target.options) option.disabled=option.value===source.value;
     from.parentNode.hidden=!!C.language(selected(source)?.language);
     applyModes(); checkPack(); tick();
@@ -219,8 +267,9 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
     const pausedCaptions=suspended();
     const current=pausedCaptions?"":readOriginal();
     show(original,youtube?"":current);
-    if (!isLocal) {show(second,pausedCaptions?"":C.cueText(selected(target)));return;}
+    if (!isLocal) {show(second,pausedCaptions||originalOnly?"":C.cueText(selected(target)));return;}
     if (latestOriginal!==current) {latestOriginal=current; latestTranslation=""; revision++;}
+    if (originalOnly) {show(second,"");return;}
     show(second,latestTranslation);
     if (!current||latestTranslation||translationBusy||attemptedRevision===revision) return;
     const expected=revision,session=generation;
@@ -270,9 +319,14 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
     const nativeTop=youtube?.captionTop();
     const bottom=Number.isFinite(nativeTop)?nativeTop-8:bounds.bottom-Math.max(54,bounds.height*.12);
     const top=Math.max(bounds.top+48,bottom);
-    const nextPosition=[bounds.left,bounds.width,top].join(",");
+    // A narrow window often has space below the video but none beside it.
+    const below=window.innerWidth<=600 && bounds.bottom>0 && innerHeight-bounds.bottom>=350;
+    const panelTop=below?bounds.bottom+12:16;
+    const nextPosition=[bounds.left,bounds.width,top,panelTop].join(",");
     if (nextPosition!==lastPosition) {
       lastPosition=nextPosition;
+      panel.style.top=panelTop+"px";
+      panel.style.maxHeight="calc(100vh - "+(panelTop+16)+"px)";
       caption.style.left=bounds.left+"px";caption.style.width=bounds.width+"px";caption.style.top=top+"px";
     }
     caption.hidden=!bounds.width||!bounds.height||bounds.bottom<=0||bounds.top>=innerHeight;
@@ -306,8 +360,10 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
   listen(target,"change",()=>{local.value="";applyTracks();});
   for (const el of [local,from]) listen(el,"change",()=>{resetTranslation();checkPack();tick();});
   listen(close,"click",stop);
-  listen(minimize,"click",()=>{panel.hidden=true;reopen.hidden=false;});
-  listen(reopen,"click",()=>{panel.hidden=false;reopen.hidden=true;});
+  listen(toggle,"click",switchCaptions);
+  listen(document,"keydown",shortcutKey);
+  listen(minimize,"click",e=>{fold(true);if (e.detail===0) reopen.focus({preventScroll:true});});
+  listen(reopen,"click",e=>{fold(false);if (e.detail===0) minimize.focus({preventScroll:true});});
   listen(document,"fullscreenchange",mount);
   // Animation frames can stall while the window is covered. Re-read the
   // current line and its position before painting the returning tab.
@@ -371,6 +427,7 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
       clearSlow();
       target.value=""; applyModes();
       packState="available"; isLocal=true; isPreparing=false; revision++;
+      updateToggle();
       status.textContent=t("Local translation ready. Captions stay on this device.","本地翻译已开启，字幕只在本机处理。");
       translate.textContent=t("Stop local translation","停止翻译"); tick();
     } catch(error) {
@@ -385,7 +442,7 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
   globalThis.KoeNativeSession={stop,show(){
     // A visible-CC session needs a fresh native adapter from the popup.
     if (youtube && [...video.textTracks].some(C.isCaption)) return false;
-    panel.hidden=false;reopen.hidden=true;return true;
+    fold(false);return true;
   }};
   mount();applyTracks();position();
   return {ok:true,tracks:tracks.length,adapter:youtube?"youtube-visible-cc":"native-texttrack"};
