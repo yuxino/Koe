@@ -81,7 +81,7 @@
     if (progress >= 1) return t("Starting translation…","正在启动翻译…");
     if (!(progress > 0)) return t("Preparing on this device…","正在本机准备…");
     return t("Preparing language pack · ","正在准备语言包 · ") +
-      Math.min(99, Math.round(progress * 100)) + "%";
+      (progress < 0.01 ? "<1" : Math.min(99, Math.round(progress * 100))) + "%";
   }
   function createLocalTranslator(api, maxEntries=128) {
     let engine = null, preparing=null, epoch=0, cache=new Map(), pending=new Map();

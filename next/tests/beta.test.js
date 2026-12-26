@@ -88,6 +88,8 @@ test("setup copy stays honest during a warm start, partial progress and a pendin
   assert.match(C.packNotice("downloadable",en),/if needed/);
   assert.match(C.packNotice("downloading",en),/preparing/);
   assert.doesNotMatch(C.packProgress(0,en),/download|0%/i);
+  assert.match(C.packProgress(0.002,en),/<1%/);
+  assert.match(C.packProgress(0.01,en),/· 1%/);
   assert.match(C.packProgress(0.46,en),/46%/);
   assert.doesNotMatch(C.packProgress(0.998,en),/100%/);
   assert.equal(C.packProgress(1,en),"Starting translation…");

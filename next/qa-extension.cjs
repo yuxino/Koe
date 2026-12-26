@@ -48,8 +48,10 @@ async function run(){
    ignoreDefaultArgs.push('--disable-background-networking','--disable-component-update','--disable-component-extensions-with-background-pages');
    console.log('Native probe browser:',chromePath===nativeChrome?'installed Chrome':'test browser');
  }
+ // Use the sandbox supplied by the runner's standard Google Chrome install.
+ const chromiumSandbox=chromePath===runnerChrome && process.env.GITHUB_ACTIONS==="true";
  ctx=await chromium.launchPersistentContext(path.join(scratch,'exact'),{headless:true,locale:"en-US",executablePath:chromePath,
-   ignoreDefaultArgs,args:['--enable-unsafe-extension-debugging']});
+   chromiumSandbox,ignoreDefaultArgs,args:['--enable-unsafe-extension-debugging']});
  const session=await ctx.browser().newBrowserCDPSession();
  const loaded=await session.send('Extensions.loadUnpacked',{path:source});
  assert.equal(loaded.id,idFor(source));

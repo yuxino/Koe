@@ -136,22 +136,40 @@ module.exports = async function checkReader({ctx,page,url,extensionId,call,probe
     if (!probe) {console.log("SKIP native inference (opt in with KOE_TEST_READER=1)");return;}
     if (["unavailable","unsupported"].includes(status)) return blocked(status);
     await page.goto(article);
+    // Only monitor browser diagnostics on the bundled, local article. Stop
+    // before navigating to any third-party page.
+    const diagnose=message=>{
+      if (/translat|language pack/i.test(message.text()) && !message.text().includes("Built-In AI features")) {
+        console.log("Chrome translation service",message.text().slice(0,200));
+      }
+    };
+    page.on("console",diagnose);
     await openPopup("translate","article");
     await reader.waitFor();
     const started=Date.now();
     const waitUntil=started+90000;
-    let prior="", confirmed=false;
+    let prior="", confirmed=false, retried=false;
     while (Date.now()<waitUntil) {
       if (await cycle.count()) break;
       const detail=await label(".detail");
       if (detail!==prior) {console.log("READER SETUP",Date.now()-started,JSON.stringify(detail));prior=detail;}
-      if (!confirmed && /Start translation/.test(detail)) {
+      if (/Start translation/.test(detail)) {
+        assert.ok(!confirmed,"Retry requested a second confirmation for the same language pair");
         await press(".detail .confirm");
         confirmed=true;
       }
-      if (/couldn’t prepare|isn’t available|can’t check|needs a supported|couldn’t start/i.test(detail)) break;
+      if (/couldn’t prepare|couldn’t start/i.test(detail)) {
+        assert.equal(await page.locator("article").innerHTML(),original);
+        if (retried) break;
+        assert.equal(await label(".detail .confirm"),"Try again");
+        console.log("READER RETRY",Date.now()-started,"ms after first start, pair",await pair());
+        await press(".detail .confirm");
+        retried=true;
+      }
+      if (/isn’t available|can’t check|needs a supported/i.test(detail)) break;
       await page.waitForTimeout(300);
     }
+    page.off("console",diagnose);
     if (!(await cycle.count())) {
       assert.equal(await page.locator("article").innerHTML(),original);
       await press(".close");
@@ -160,7 +178,7 @@ module.exports = async function checkReader({ctx,page,url,extensionId,call,probe
     }
     const first=await cycle.innerText();
     assert.match(first,/\p{Script=Han}/u);
-    console.log("NATIVE ARTICLE",Date.now()-started,"ms",JSON.stringify(first),"post-create pair",await pair());
+    console.log("NATIVE ARTICLE",Date.now()-started,"ms",retried?"after a retry":"first attempt",JSON.stringify(first),"post-create pair",await pair());
     await page.locator("#rich [data-koe-line]").waitFor({timeout:20000});
     await page.locator("#live [data-koe-line]").waitFor({timeout:20000});
     const old=await page.locator("#live [data-koe-line]").innerText();
