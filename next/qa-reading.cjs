@@ -67,6 +67,21 @@ async function reading(browser) {
   assert.doesNotMatch(inputs.join(" "),/Ctrl|Field notes|My own draft|must stay|中文/);
   assert.match(await p.locator("#rich " + line).innerText(),/字段指南.+Ctrl \+ F/);
   await click("Terms");
+  await p.evaluate(() => {
+    window.playerKeys = [];
+    for (const kind of ["keydown","keypress","keyup"]) {
+      document.addEventListener(kind, e => {
+        if (["KeyK","Space"].includes(e.code)) window.playerKeys.push(kind);
+      });
+    }
+  });
+  await p.keyboard.press("k");
+  await p.keyboard.press("Space");
+  assert.equal(await p.getByLabel("Translated word").inputValue(), "k ");
+  assert.deepEqual(await p.evaluate(() => window.playerKeys), []);
+  await p.getByLabel("Translated word").evaluate(input => input.dispatchEvent(
+    new KeyboardEvent("keydown",{key:"Escape",isComposing:true,bubbles:true,composed:true})));
+  assert.equal(await p.getByLabel("Translated word").evaluate(input => input.matches(":focus")), true);
   await p.getByLabel("Translated word").fill("字段指南");
   await p.keyboard.press("Alt+j");
   assert.equal(await p.locator(line).count(),7);
@@ -182,6 +197,23 @@ async function scopeAndDownload(browser) {
   await click("重试");
   await p.locator("nav " + line).first().waitFor();
   await click("恢复网页并停止翻译");
+  for (const mode of ["dual","only"]) {
+    await start({mode});
+    await p.waitForFunction(mode => mode === "only"
+      ? document.querySelector("#live").textContent.startsWith("译")
+      : document.querySelector("#live [data-koe-line]"),mode);
+    await p.evaluate(mode => {
+      const text = document.querySelector(mode === "only" ? "#live" : "#live [data-koe-line]").firstChild;
+      getSelection().setBaseAndExtent(text,0,text,2);
+    },mode);
+    // The toolbar injects the scripts again before starting a new selection.
+    for (const name of scripts) await p.addScriptTag({path:path.join(__dirname,"extension",name + ".js")});
+    assert.ok((await start({scope:"selection"})).ok);
+    await p.locator("#live " + line).waitFor();
+    assert.equal(await p.locator(line).count(),1);
+    await click("恢复网页并停止翻译");
+    assert.equal(await p.locator("#live").innerText(),"The small grey bird under the tree is singing.");
+  }
   await p.evaluate(() => { window.Translator = undefined; });
   await start();
   await p.getByText(/请在支持本地翻译/).waitFor();
@@ -235,6 +267,26 @@ async function longPage(browser) {
   await p.evaluate(() => { document.querySelector("#later").hidden = true; });
   await click("Restore page and stop");
   assert.equal(await p.locator("main").innerHTML(),html);
+  for (const blocks of [1, 2]) {
+    await p.evaluate(count => {
+      const paragraphs = document.querySelectorAll("main > p[style^='margin']");
+      paragraphs[300].scrollIntoView({block:"center"});
+      getSelection().setBaseAndExtent(paragraphs[300].firstChild, 2, paragraphs[299 + count].firstChild, 7);
+      window.log = [];
+      window.observed = [];
+      window.originalObserve ||= IntersectionObserver.prototype.observe;
+      IntersectionObserver.prototype.observe = function(el) {
+        window.observed.push(el);
+        return window.originalObserve.call(this,el);
+      };
+    }, blocks);
+    assert.ok((await start({scope:"selection"})).ok);
+    await waitForCount(p,blocks);
+    assert.equal(await p.evaluate(() => window.observed.length),blocks);
+    assert.deepEqual(await p.evaluate(() => window.log),Array.from({length:blocks},(_,i) => "A paragraph with number " + (300 + i)));
+    await click("Restore page and stop");
+    assert.equal(await p.locator("main").innerHTML(),html);
+  }
   await close();
   console.log("PASS long page, viewport priority, hidden and editable text, reveal and exact restoration");
 }
@@ -298,6 +350,9 @@ async function preview(browser) {
     assert.equal(await page.locator("[data-koe-reader]").count(),0);
     await page.locator("#sample").click();
     await waitForCount(page,7);
+    assert.equal(await page.locator("#sample").getAttribute("aria-pressed"),"true");
+    assert.equal(await page.locator("#local").getAttribute("aria-pressed"),"false");
+    assert.match(await page.locator("#feedback").innerText(),/预写译文|Hand-written sample/);
     const translated = "下次散步前，翻一翻野外指南。按 Ctrl + F 搜索鸟名。";
     assert.equal(await page.locator("#rich "+line).innerText(),translated);
     assert.equal(await page.locator("#rich "+line+" code").evaluate(el=>el.getClientRects().length),1);
@@ -315,6 +370,9 @@ async function preview(browser) {
     assert.equal(await page.locator(line).count(),0);
     await page.keyboard.press("Alt+j");
     await waitForCount(page,8);
+    await page.evaluate(()=>KoePage.stop());
+    assert.equal(await page.locator("#sample").getAttribute("aria-pressed"),"false");
+    assert.doesNotMatch(await page.locator("#feedback").innerText(),/预写译文|Hand-written sample/);
     assert.deepEqual(errors,[]);
     await page.close();
   }

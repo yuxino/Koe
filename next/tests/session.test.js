@@ -371,3 +371,22 @@ test("a stalled caption check can be retried without letting the old check chang
   assert.equal(slow,null);
   page.KoeNativeSession.stop();
 });
+
+test("empty output for the active caption keeps native CC and allows a real retry", async () => {
+  const {elements,page,jobs,writes}=await session({observeSetup:true});
+  const start=()=>elements.translate.dispatchEvent(new Event("click"));
+  start();
+  await flush();
+  jobs[0].resolve("  ");
+  await flush();
+  assert.equal(elements.translate.textContent,"Try again");
+  assert.match(elements.status.textContent,/original captions/);
+  assert.equal(writes.at(-1),"");
+  start();
+  await flush();
+  assert.equal(jobs.length,2);
+  jobs[1].resolve("恢复");
+  await flush();
+  assert.equal(writes.at(-1),"恢复");
+  page.KoeNativeSession.stop();
+});

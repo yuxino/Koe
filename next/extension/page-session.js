@@ -4,8 +4,8 @@
   const {translateParagraph, flat, glossary} = globalThis.KoeReader;
 
   function start(options, translator, notify) {
-    const {scope, to, from} = options;
-    let mode = options.mode, roots = D.roots(scope), correct = text => text;
+    const {scope, to, from, selection} = options;
+    let mode = options.mode, roots = D.roots(scope, selection), correct = text => text;
     const entries = new Map(), queue = new Set(), failures = new Set(), scans = new Map();
     let active = true, busy = false, done = 0, scanTimer = 0, updateTimer = 0;
 
@@ -26,6 +26,7 @@
       done -= entry.count;
       for (const unit of entry.units) D.clear(unit);
       entry.units = [];
+      entry.next = 0;
       entry.count = 0;
       entry.revision++;
       entry.read = false;
@@ -56,14 +57,14 @@
 
     function track(el) {
       if (entries.has(el) || !inScope(el)) return;
-      const entry = {el, count:0, units:[], revision:0, read:false, near:false};
+      const entry = {el, count:0, units:[], next:0, revision:0, read:false, near:false};
       entries.set(el, entry);
       observer.observe(el);
     }
 
     function scan(root) {
       if (!root || !inScope(root)) return;
-      if (!scans.has(root)) scans.set(root, D.candidates(root, scope));
+      if (!scans.has(root)) scans.set(root, D.candidates(root, scope, selection));
       if (!scanTimer) scanTimer = setTimeout(walk, 0);
     }
     function walk() {
@@ -94,7 +95,7 @@
         else enqueue(entry);
       } else if (inScope(el)) {
         // A previously empty block just got its first text node.
-        const iterator = D.candidates(el, scope);
+        const iterator = D.candidates(el, scope, selection);
         if (iterator.next().value === el) track(el);
       }
     }
@@ -148,7 +149,7 @@
       }
       if (!reroot && !dirty.size && !changes.size) return;
       if (reroot && document.body) {
-        roots = D.roots(scope);
+        roots = D.roots(scope, selection);
         for (const el of entries.keys()) if (!inScope(el)) forget(el);
         roots.forEach(scan);
       }
@@ -170,27 +171,33 @@
       }
       return queue.values().next().value;
     }
+    const paused = Symbol("paused");
+    const reading = () => active && !document.hidden && mode !== "original";
     async function pump() {
-      if (busy || !active || document.hidden || mode === "original") return;
+      if (busy || !reading()) return;
       busy = true;
       update();
       try {
-        while (active && !document.hidden && mode !== "original" && queue.size) {
+        while (reading() && queue.size) {
           const entry = take();
           queue.delete(entry);
           const {el, revision} = entry;
           if (!inScope(el)) { forget(el); continue; }
           const current = () => active && revision === entry.revision && inScope(el);
+          function check() {
+            if (!current() || !entry.near || !reading()) throw paused;
+          }
           entry.read = true;
-          entry.units = D.paragraphs(el, options);
-          for (const unit of entry.units) {
+          if (!entry.units.length) entry.units = D.paragraphs(el, options);
+          for (; entry.next < entry.units.length; entry.next++) {
+            const unit = entry.units[entry.next];
             try {
               const {display, values} = await translateParagraph(unit.runs, from, source => {
-                if (!current()) throw new Error("stale");
+                check();
                 return translator.translate(source);
               });
               sync();
-              if (!current()) break;
+              check();
               const same = values.every((value, i) => flat(value) === flat(display[i].text));
               if (same) continue;
               unit.display = display;
@@ -199,8 +206,15 @@
               mutations.takeRecords();
               done++;
               entry.count++;
-            } catch {
-              if (current()) failures.add(entry);
+            } catch (error) {
+              if (!current()) break;
+              if (error === paused) {
+                // Retry only this unfinished unit. The translator caches completed chunks.
+                entry.read = false;
+                enqueue(entry);
+                break;
+              }
+              failures.add(entry);
             }
             update();
           }

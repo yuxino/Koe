@@ -25,7 +25,29 @@
   const isBlock = el => el.matches(block);
   const isInline = el => !isBlock(el) && !el.matches("ol,ul,dl,table,details,figure,hr,br,fieldset,section");
 
-  function roots(scope) {
+  // Reopening the reader removes bilingual lines and restores Text.data.
+  // Pin the range to source nodes before either operation collapses it.
+  const sources = new WeakMap();
+  function anchorSelection(range) {
+    function source(node, index) {
+      const line = (node.nodeType === 1 ? node : node.parentElement)?.closest("[data-koe-line]");
+      const unit = sources.get(line);
+      if (unit) return unit.runs.flatMap(run => run.nodes).at(index)?.node;
+      return node.nodeType === 3 ? node : null;
+    }
+    const start = source(range.startContainer, 0), end = source(range.endContainer, -1);
+    if (start?.isConnected) range.setStartBefore(start);
+    if (end?.isConnected) range.setEndAfter(end);
+  }
+
+  function roots(scope, selection) {
+    if (scope === "selection") {
+      if (!selection || selection.collapsed) return [];
+      const node = selection.commonAncestorContainer;
+      const parent = node.nodeType === 1 ? node : node.parentElement;
+      const root = parent?.closest(block);
+      return root && document.body.contains(root) ? [root] : [];
+    }
     if (scope !== "article") return [document.body];
     const primary = [];
     for (const el of document.querySelectorAll("main,[role=main],article")) {
@@ -53,11 +75,12 @@
   }
 
   // Traverse lazily. A large thread must not delay the first screen.
-  function* candidates(root, scope) {
+  function* candidates(root, scope, selection) {
     const reject = scope === "article" ? excluded + "," + navigation : excluded;
-    if (!root?.isConnected || root.closest(reject)) return;
+    if (!root?.isConnected || root.closest(reject) || (selection && !selection.intersectsNode(root))) return;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, node =>
-      node.matches(reject) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
+      node.matches(reject) || (selection && !selection.intersectsNode(node))
+        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
     for (let el = root; el; el = walker.nextNode()) {
       yield isBlock(el) && hasInline(el) ? el : null;
     }
@@ -186,7 +209,8 @@
     }
     unit.end.after(line);
     unit.line = line;
+    sources.set(line,unit);
   }
 
-  globalThis.KoePageDOM = Object.freeze({block, excluded, roots, candidates, paragraphs, clear, show});
+  globalThis.KoePageDOM = Object.freeze({block, excluded, roots, candidates, paragraphs, clear, show, anchorSelection});
 })();

@@ -23,6 +23,7 @@
       return {ok:false, reason:t("Select text in a paragraph first.","请先选中需要翻译的段落。")};
     }
     const options = {from,to,mode,scope,selection:selection ? selection.getRangeAt(0).cloneRange() : null};
+    if (selection) globalThis.KoePage?.anchorSelection?.(options.selection);
     globalThis.KoePage?.stop();
     const translator = globalThis.KoeNativeCore.createLocalTranslator(model, 256);
     let session, active = true, count = 0, action, lastMode = mode;
@@ -213,14 +214,19 @@
     reopen.onclick = () => { collapse(false); fold.focus({preventScroll:true}); };
     close.onclick = stop;
     accept.onclick = event => { if (event.isTrusted) action?.(); };
+    // Outside the closed shadow tree the site sees a div, not the text box.
+    // Keep typing out of player shortcuts without suppressing native editing.
+    for (const type of ["keypress","keyup"]) editor.addEventListener(type, e => e.stopPropagation());
     root.addEventListener("keydown", e => {
-      if (e.key !== "Escape") return;
+      if (editor.contains(e.target)) e.stopPropagation();
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
+      e.stopPropagation();
       if (editor.hidden) fold.click();
       else { edit.click(); edit.focus({preventScroll:true}); }
     });
     document.addEventListener("keydown", shortcut);
     window.addEventListener("pagehide", stop);
-    globalThis.KoePage = {stop, switchMode, show:() => collapse(false),
+    globalThis.KoePage = {stop, switchMode, show:() => collapse(false), anchorSelection:globalThis.KoePageDOM.anchorSelection,
       state:() => ({from, to, scope, mode, count, ready:Boolean(session)})};
     prepare();
     return {ok:true};

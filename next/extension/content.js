@@ -230,6 +230,7 @@ select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c
     }
     translator.translate(current).then(result=>{
       if (stillCurrent()) {
+        if (!result) throw new Error("Empty caption translation");
         latestTranslation=result; show(second,result);
       }
     }).catch(()=>{
