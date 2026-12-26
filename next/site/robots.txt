@@ -1,0 +1,4 @@
+# Private design prototype. On release, review accessibility and compatibility
+# claims, then remove noindex from pages and set the production crawl policy.
+User-agent: *
+Disallow: /

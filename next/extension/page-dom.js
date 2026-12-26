@@ -1,0 +1,288 @@
+// No HTML parsing, cloning, or replacing site elements. A bilingual line belongs
+// to Koe. In translation-only mode we borrow Text.data and undo only our writes.
+(() => {
+  "use strict";
+  const {flat, readable, language} = globalThis.KoeReader;
+  const block = "p,h1,h2,h3,h4,h5,h6,li,dt,dd,blockquote,figcaption,caption,td,th,summary,div,section,article,main,address,header,footer,nav,aside,body,[role=heading],[role=paragraph]";
+  const editable = [
+    "input,textarea,select,option,form,[contenteditable]:not([contenteditable=false i])",
+    "[role=textbox],[role=searchbox],.CodeMirror,.monaco-editor"
+  ].join(",");
+  const excluded = [
+    editable,
+    "script,style,template,noscript,svg,math,canvas,iframe,object,embed,audio,video",
+    "pre,code,kbd,samp,var,button,label,[role=button],[role=menu],[role=toolbar]",
+    "[hidden],[inert],[aria-hidden=true i],[translate=no i],.notranslate,.sr-only,.visually-hidden",
+    ".katex,mjx-container,.material-icons,.material-symbols-outlined",
+    "#movie_player,.ytp-caption-window-container,[data-koe-reader],[data-koe-line]"
+  ].join(",");
+  const navigation = "nav,aside,footer,[role=navigation],[role=contentinfo],[role=banner],body>header";
+  function canSee(el) {
+    const visible = el.checkVisibility({opacityProperty:true, visibilityProperty:true, contentVisibilityAuto:true});
+    const css = getComputedStyle(el);
+    if (!visible) return css.display === "contents" && css.visibility === "visible";
+    // Many design systems put accessible labels in a one-pixel clipped box.
+    if ((css.clip !== "auto" || css.clipPath !== "none" || css.overflow === "hidden") &&
+        el.offsetWidth <= 1 && el.offsetHeight <= 1) return false;
+    return true;
+  }
+  const isBlock = el => el.matches(block);
+  const isInline = el => !isBlock(el) && !el.matches("ol,ul,dl,table,details,figure,hr,br,fieldset,section");
+
+  // A range can intersect a Text node at offset 0 or length without
+  // selecting a single character of that paragraph.
+  function selectsText(range, node) {
+    if (range.collapsed || !range.intersectsNode(node)) return false;
+    const start = node === range.startContainer ? range.startOffset : 0;
+    const end = node === range.endContainer ? range.endOffset : node.data.length;
+    return !!node.data.slice(start, end).trim();
+  }
+
+  // Reopening the reader removes bilingual lines and restores Text.data.
+  // Pin the range to source nodes before either operation collapses it.
+  const sources = new WeakMap();
+  function anchorSelection(range) {
+    function source(node, index) {
+      const line = (node.nodeType === 1 ? node : node.parentElement)?.closest("[data-koe-line]");
+      const unit = sources.get(line);
+      if (!unit) return node.nodeType === 3 ? {node, included:selectsText(range,node)} : null;
+      // A translated line can contain several text nodes around literal code.
+      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        if (selectsText(range,text)) return {node:unit.runs.flatMap(run => run.nodes).at(index)?.node, included:true};
+      }
+    }
+    const start = source(range.startContainer, 0), end = source(range.endContainer, -1);
+    if (start?.node?.isConnected) {
+      if (start.included) range.setStartBefore(start.node);
+      else range.setStartAfter(start.node);
+    }
+    if (end?.node?.isConnected) {
+      if (end.included) range.setEndAfter(end.node);
+      else range.setEndBefore(end.node);
+    }
+  }
+
+  function roots(scope, selection) {
+    if (scope === "selection") {
+      if (!selection || selection.collapsed) return [];
+      const node = selection.commonAncestorContainer;
+      const parent = node.nodeType === 1 ? node : node.parentElement;
+      const root = parent?.closest(block);
+      return root && document.body.contains(root) ? [root] : [];
+    }
+    if (scope !== "article") return [document.body];
+    const primary = [];
+    for (const el of document.querySelectorAll("main,[role=main],article")) {
+      if (!el.closest(excluded + "," + navigation) && !primary.at(-1)?.contains(el) && canSee(el)) primary.push(el);
+    }
+    if (!primary.length) return [document.body];
+    return primary.map(el => {
+      // A single long article with the page heading (e.g. a README) can sit
+      // below a file list in the same main. Don't narrow feeds or discussions.
+      if (el.localName === "article") return el;
+      const articles = el.querySelectorAll("article");
+      const article = articles[0];
+      return articles.length === 1 && article.contains(el.querySelector("h1")) &&
+        article.querySelectorAll("p").length >= 3 && !article.closest(excluded + "," + navigation) &&
+        canSee(article) ? article : el;
+    });
+  }
+
+  function hasInline(el) {
+    for (const node of el.childNodes) {
+      if (node.nodeType === 3 && node.data.trim()) return true;
+      if (node.nodeType === 1 && isInline(node) && !node.matches(excluded)) return true;
+    }
+    return false;
+  }
+
+  // Traverse lazily. A large thread must not delay the first screen.
+  function* candidates(root, scope, selection) {
+    const reject = scope === "article" ? excluded + "," + navigation : excluded;
+    if (!root?.isConnected || root.closest(reject) || (selection && !selection.intersectsNode(root))) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, node =>
+      node.matches(reject) || (selection && !selection.intersectsNode(node))
+        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
+    for (let el = root; el; el = walker.nextNode()) {
+      yield isBlock(el) && hasInline(el) ? el : null;
+    }
+  }
+
+  function paragraphs(el, {from, to, selection}) {
+    if (!el.isConnected || el.closest(excluded) || !canSee(el)) return [];
+    const tag = language(el.closest("[lang]:not(html)")?.lang);
+    if (tag === to && tag !== from) return [];
+    const result = [];
+    let runs = [], end = null;
+    function flush() {
+      // Keep an already-localized link label when its neighbours need translating.
+      for (const run of runs) {
+        if (run.anchor && /\p{L}/u.test(run.text) && !readable(flat(run.text), from, to)) {
+          run.literal = true;
+          run.tag = "span";
+        }
+      }
+      const prose = flat(runs.filter(r => !r.literal).map(r => r.text).join(" "));
+      if (end && prose && readable(prose, from, to) &&
+          (!selection || runs.some(run => run.nodes.some(n => selectsText(selection,n.node))))) {
+        result.push({runs, end});
+      }
+      runs = [];
+      end = null;
+    }
+    function visit(node, anchor = null) {
+      if (node.nodeType === 3) {
+        const previous = runs.at(-1);
+        if (previous && !previous.literal && previous.anchor === anchor) {
+          previous.nodes.push({node, original:node.data});
+          previous.text += node.data;
+        } else if (node.data.trim()) {
+          runs.push({nodes:[{node, original:node.data}], text:node.data, anchor});
+        } else if (previous) {
+          previous.text += node.data;
+        }
+        return;
+      }
+      if (node.nodeType !== 1 || node.hasAttribute("data-koe-line")) return;
+      if (!isInline(node)) { flush(); return; }
+      const preserve = node.matches("code,kbd,samp,var,sup.reference,sup:has(a[href^='#'])");
+      const brand = node.matches("span[translate=no i],span.notranslate") && !node.children.length;
+      if ((preserve || brand) && !node.matches("[hidden],[inert],[aria-hidden=true i],[contenteditable],.sr-only,.visually-hidden") && canSee(node)) {
+        const text = node.innerText;
+        const tag = brand ? "span" : node.localName === "sup" ? "sup" : "code";
+        if (text) runs.push({text, literal:true, tag, nodes:[]});
+        return;
+      }
+      if (node.matches(excluded) || !canSee(node)) return;
+      for (const child of node.childNodes) visit(child, node.localName === "a" ? node : anchor);
+    }
+    for (const node of el.childNodes) {
+      if (node.nodeType === 1 && node.hasAttribute("data-koe-line")) continue;
+      visit(node);
+      if (runs.length) end = node;
+    }
+    flush();
+    return result;
+  }
+
+  // A site can copy the rendered article when appending a paragraph. A copied
+  // line has no WeakMap entry. For translation-only text, leave an opaque end
+  // marker so a copy can be undone without storing source text in attributes.
+  const owner = "koe-" + crypto.getRandomValues(new Uint32Array(2)).join("-");
+  const markedLine = 'span[data-koe-line="' + owner + '"]';
+  const writes = new Map();
+  let serial = 0;
+
+  function recoverCopies(records) {
+    // A reader may paste the translated paragraph into an editor on this page.
+    const isCopy = line => !sources.has(line) && !line.parentElement?.closest(editable);
+    function recoverMarker(marker) {
+      const item = writes.get(marker.data);
+      if (!item || marker === item.marker || marker.parentElement?.closest(editable)) return;
+      const text = marker.previousSibling;
+      if (marker.parentElement?.localName === item.parentTag) {
+        if (text?.nodeType === 3 && text.data === item.applied) text.data = item.original;
+        // Empty Text nodes disappear in an HTML round trip.
+        else if (item.applied === "" && text?.nodeType !== 3) marker.before(item.original);
+      }
+      marker.remove();
+    }
+    for (const record of records) for (const node of record.addedNodes) {
+      if (!node.isConnected) continue;
+      if (node.nodeType === 8) { recoverMarker(node); continue; }
+      if (node.nodeType !== 1) continue;
+      if (node.matches(markedLine) && isCopy(node)) { node.remove(); continue; }
+      for (const line of node.querySelectorAll(markedLine)) if (isCopy(line)) line.remove();
+      if (!writes.size) continue;
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_COMMENT);
+      for (let marker = walker.nextNode(); marker;) {
+        const next = walker.nextNode();
+        recoverMarker(marker);
+        marker = next;
+      }
+    }
+  }
+
+  function clear(unit) {
+    unit.line?.remove();
+    unit.line = null;
+    for (const run of unit.runs) for (const item of run.nodes) {
+      if (item.applied !== undefined && item.node.data === item.applied) item.node.data = item.original;
+      if (item.marker) {
+        writes.delete(item.key);
+        item.marker.remove();
+        delete item.marker;
+      }
+      delete item.applied;
+    }
+  }
+
+  // English spaces around a link don't belong between Chinese characters or
+  // before a full-width comma. Keep spacing at Latin and inline code boundaries.
+  function tight(left, right, to) {
+    if (!left || !right || !(to.startsWith("zh") || to === "ja")) return false;
+    return /^[，。、：；！？）》」』】]/u.test(right) ||
+      (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}（《「『【]$/u.test(left) &&
+       /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(right));
+  }
+
+  function show(unit, mode, to, correct) {
+    clear(unit);
+    if (mode === "original" || !unit.values || !unit.end.isConnected) return;
+    const runs = unit.display;
+    const values = unit.values.map((text,i) => (runs[i].literal ? text : correct(text)).trim());
+    if (mode === "only" && runs === unit.runs) {
+      for (const [i, run] of runs.entries()) {
+        if (run.literal) continue;
+        const text = run.nodes.map(n => n.original).join("");
+        const prefix = tight(values[i-1], values[i], to) ? "" : text.match(/^\s*/)[0];
+        const suffix = tight(values[i], values[i+1], to) ? "" : text.match(/\s*$/)[0];
+        const value = prefix + values[i] + suffix;
+        // If the first word was emphasized, don't turn the entire translation bold.
+        const dest = run.nodes.find(n => n.node.parentElement === (run.anchor || unit.end.parentElement) &&
+          n.original.trim()) || run.nodes[0];
+        for (const item of run.nodes) {
+          item.applied = item === dest ? value : "";
+          if (item.node.data === item.applied) continue;
+          item.key = owner + "-" + (++serial);
+          item.parentTag = item.node.parentElement.localName;
+          item.marker = document.createComment(item.key);
+          item.node.after(item.marker);
+          writes.set(item.key,item);
+          item.node.data = item.applied;
+        }
+      }
+      return;
+    }
+    const line = document.createElement("span");
+    if (mode === "only") {
+      line.title = /^zh/i.test(navigator.language) ? "为保留可点击的原文链接，这一段显示双语。" :
+        "This paragraph keeps the original links because the translation could not align them.";
+    }
+    line.dataset.koeLine = owner;
+    line.lang = to;
+    line.dir = "auto";
+    line.translate = false;
+    line.style.cssText = "display:block!important;margin-block:.35em .1em;padding-inline-start:min(.7em,12px);border-inline-start:2px solid #9b7bdaaa;color:inherit;line-height:1.55;overflow-wrap:anywhere;white-space:normal;text-indent:0;font-size:.96em;letter-spacing:normal;text-transform:none";
+    if (unit.end.parentElement.matches("h1,h2,h3,[role=heading]")) {
+      line.style.fontSize = ".78em";
+      line.style.lineHeight = "1.4";
+    }
+    for (const [i, run] of runs.entries()) {
+      if (i && !tight(values[i-1],values[i],to) &&
+          (/\s$/.test(runs[i-1].text) || /^\s/.test(run.text))) line.append(" ");
+      if (run.literal) {
+        const literal = document.createElement(run.tag);
+        literal.textContent = values[i];
+        if (run.tag === "code" && values[i].length <= 14) literal.style.whiteSpace = "nowrap";
+        line.append(literal);
+      } else line.append(values[i]);
+    }
+    unit.end.after(line);
+    unit.line = line;
+    sources.set(line,unit);
+  }
+
+  globalThis.KoePageDOM = Object.freeze({block, excluded, roots, candidates, paragraphs, clear, show, anchorSelection, recoverCopies});
+})();

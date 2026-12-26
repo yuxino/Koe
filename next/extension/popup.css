@@ -1,0 +1,72 @@
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fff,#211f2b);
+  --wash: light-dark(#f4f1fa,#312d40);
+  --ink: light-dark(#241d33,#fbf8ff);
+  --muted: light-dark(#665e77,#c6bfd6);
+  --accent: light-dark(#6a43a7,#d0b2ff);
+  --edge: light-dark(#e7e2ef,#453f55);
+  font: 14px/1.5 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; width: 342px }
+main { padding: 16px 19px }
+header, h1, .option, .pair, .switch, button { display: flex; align-items: center }
+header, .option { justify-content: space-between }
+h1 { gap: 8px; margin: 0; font-size: 25px; letter-spacing: -.055em; font-weight: 800 }
+h1 span { font-size: 11px; font-weight: 650; letter-spacing: .01em; padding: 2px 7px; background: var(--wash); color: var(--accent); border-radius: 8px }
+button, select { font: inherit; font-weight: 550; color: inherit; background: transparent; border: 0; border-radius: 9px; cursor: pointer; padding: 8px }
+button { gap: 7px; justify-content: center }
+button:hover, select:hover { background-color: var(--wash); color: var(--accent) }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+button:disabled { opacity: .68; cursor: wait }
+svg { height: 17px; width: 17px; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; fill: none }
+#stop, #restore { color: var(--muted); font-size: 12px; padding: 6px 8px }
+#stop:hover, #restore:hover { color: var(--accent) }
+#restore { width: 100%; margin-top: 6px }
+.switch { margin: 14px 0 15px; padding: 4px; background: var(--wash); border-radius: 13px }
+.switch button { flex: 1; color: var(--muted) }
+.switch button[aria-pressed=true] { background: var(--paper); color: var(--accent); box-shadow: 0 1px 4px #26194c16; font-weight: 650 }
+.pair { align-items: end; gap: 5px; padding-bottom: 14px; margin-bottom: 6px; border-bottom: 1px solid var(--edge) }
+.pair label { flex: 1; min-width: 0; color: var(--muted); font-size: 12px }
+.pair select { width: 100%; height: 40px; margin-top: 5px; color: var(--ink); font-size: 14px; border: 1px solid var(--edge) }
+#swap { height: 40px; color: var(--accent) }
+.option { min-height: 39px; font-size: 13px; color: var(--muted) }
+.option select { color: var(--ink); padding-inline: 5px 2px; text-align: right; max-width: 210px }
+option { color: var(--ink); background: var(--paper) }
+.primary { width: 100%; margin-top: 13px; padding: 11px; font-weight: 650; color: white; background: #7047af; border-radius: 11px }
+.primary:hover { background: #5e389d; color: white }
+#lookup { margin: 6px 0 10px }
+#lookup:not([hidden]) ~ #translate { background: var(--wash); color: var(--accent) }
+#lookup:not([hidden]) ~ #translate:hover { box-shadow: inset 0 0 0 1px var(--accent) }
+#status { margin-top: 12px; font-size: 12px; color: var(--muted); line-height: 1.55 }
+p { color: var(--muted); line-height: 1.65; font-size: 13px }
+
+/* Provider-specific controls stay off the local reading screen. */
+#azureOpen, #azureForget { color: var(--accent); font-size: 12px; width: 100%; margin-top: 9px }
+#azureOpen { border-radius: 0; border-top: 1px solid var(--edge); padding: 10px 2px 3px }
+#azurePanel { font-size: 12px; color: var(--muted) }
+#azurePanel header { margin: -4px -6px 11px }
+#azurePanel header button { color: var(--accent); font-size: 13px; min-height: 36px }
+#azurePanel h2 { font-size: 16px; margin: 0; color: var(--ink) }
+#azurePanel .pair { margin: 11px 0; padding: 0; border: none; gap: 6px }
+#azurePanel .pair > span { line-height: 40px }
+#azurePanel select { font-size: 13px; padding-inline: 5px }
+#azureKey { display: block; border: 1px solid var(--edge); border-radius: 9px; background: transparent; color: var(--ink); padding: 9px; width: 100%; margin-top: 4px }
+.remember { display: flex; gap: 7px; align-items: center; min-height: 35px; cursor: pointer }
+.remember input { accent-color: var(--accent); margin: 0; width: 15px; height: 15px }
+#azureNotice { font-size: 12px; line-height: 1.5; margin: 2px 0 0 }
+#azurePreview, #azureResult { max-height: 76px; overflow: auto; color: var(--ink); font-size: 14px; background: var(--wash); border-radius: 10px; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text }
+#azurePreview:empty { display: none }
+#azureCount:not(:empty) { margin: 0 0 4px; font-variant-numeric: tabular-nums }
+#azureResult { margin-top: 10px; font-size: 15px; border-inline-start: 3px solid var(--accent) }
+#azureStatus:not(:empty) { margin-top: 10px; color: var(--accent); font-weight: 600 }
+#azureCancel { background: var(--wash); color: var(--accent); width: 100%; min-height: 40px; margin-top: 10px }
+#azureSend { font-size: 13px; margin-top: 10px }
+#azureSend:disabled { cursor: default; opacity: .6 }
+#azureSend:has(+ #azureCancel:not([hidden])) { display: none }
+#azureForget { margin-top: 5px }
+@media(max-width:341px){ body { width: 100vw } main { padding-inline: 12px } }

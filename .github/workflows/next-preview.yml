@@ -1,0 +1,35 @@
+name: Native caption preview QA
+on:
+  pull_request:
+    paths:
+      - 'next/**'
+      - '.github/workflows/next-preview.yml'
+permissions:
+  contents: read
+concurrency:
+  group: koe-next-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: next
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: next/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run qa
+      - run: npm run package:preview
+      - name: Verify beta archive and checksum
+        run: |
+          archive="Koe-Beta-$(node -p "require('./extension/manifest.json').version").zip"
+          cd dist
+          unzip -tq "$archive"
+          sha256sum --check "$archive.sha256"

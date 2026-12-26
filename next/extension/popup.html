@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="popup.css">
+  <title>Koe</title>
+</head>
+<body>
+  <main>
+    <div id="home">
+      <header>
+        <h1><img src="icons/icon-128.png" alt="" width="42" height="42">koe <span>Beta</span></h1>
+        <button id="stop" hidden data-zh="停止 Koe">Stop Koe</button>
+      </header>
+      <div class="switch">
+        <button id="web" aria-pressed="true" aria-controls="reading">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+          <span data-zh="网页翻译">Web page</span>
+        </button>
+        <button id="video" aria-pressed="false" aria-controls="captions">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 15h5m3 0h4M6 11h2m3 0h7"/></svg>
+          <span data-zh="视频字幕">Subtitles</span>
+        </button>
+      </div>
+      <section id="reading">
+        <div class="pair">
+          <label><span data-zh="原文">From</span><select id="from"></select></label>
+          <button id="swap" title="Swap languages" aria-label="Swap languages">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h16l-4-4M20 16H4l4 4"/></svg>
+          </button>
+          <label><span data-zh="译文">To</span><select id="to"></select></label>
+        </div>
+        <button id="lookup" hidden class="primary" data-zh="只翻译选中文字">Translate just the selection</button>
+        <div class="option">
+          <label for="scope" data-zh="翻译范围">Translate</label>
+          <select id="scope">
+            <option value="article" data-zh="正文优先">Main content</option>
+            <option value="page" data-zh="整个网页">Full page</option>
+            <option id="selection" value="selection" hidden data-zh="选中段落">Selected paragraphs</option>
+          </select>
+        </div>
+        <div class="option">
+          <label for="mode" data-zh="阅读模式">Show</label>
+          <select id="mode">
+            <option value="dual" data-zh="双语对照">Both languages</option>
+            <option value="only" data-zh="仅译文">Translation only</option>
+          </select>
+        </div>
+        <button id="translate" class="primary" data-zh="翻译网页">Translate page</button>
+        <button id="restore" hidden data-zh="恢复原文并停止网页翻译">Restore page and stop translating</button>
+      </section>
+      <section id="captions" hidden>
+        <p data-zh="先打开播放器的字幕，再选第二条字幕或使用本地翻译。">Turn on captions in the player, then choose a second track or translate on this device.</p>
+        <button id="start" class="primary" data-zh="在当前页打开字幕">Open subtitles on this tab</button>
+      </section>
+      <div id="status" role="status" data-zh="在本机翻译。首次使用可能需要下载语言包。">On-device translation. Your browser may need a language pack the first time.</div>
+      <button id="azureOpen" data-zh="用自己的 Azure 密钥翻译选文">Translate a selection with an Azure key</button>
+    </div>
+    <section id="azurePanel" hidden aria-labelledby="azureTitle">
+      <header>
+        <button id="azureBack" data-zh="‹ 返回">‹ Back</button>
+        <h2 id="azureTitle" data-zh="Azure 选文翻译">Azure selection</h2>
+        <button id="azureRefresh" data-zh="重新读取">Refresh</button>
+      </header>
+      <div id="azureCount"></div>
+      <div id="azurePreview" dir="auto" tabindex="0" aria-labelledby="azureCount"></div>
+      <div class="pair">
+        <label><span data-zh="原文">From</span><select id="azureFrom"></select></label>
+        <span aria-hidden="true">→</span>
+        <label><span data-zh="译文">To</span><select id="azureTo"></select></label>
+      </div>
+      <label for="azureKey" data-zh="Azure Translator 单服务密钥（Global）">Azure Translator key · Global, single service</label>
+      <input id="azureKey" type="password" maxlength="128" autocomplete="off" autocapitalize="none" spellcheck="false" dir="ltr">
+      <label class="remember"><input id="azureRemember" type="checkbox">
+        <span data-zh="仅在此浏览器保存密钥（未加密）">Save key in this browser (unencrypted)</span>
+      </label>
+      <p id="azureNotice" data-zh="仅将上方选文、语言和密钥发给 Microsoft。请勿发送私密内容。取消无法撤回已发送的请求。">Only the selection above, languages and key go to Microsoft. Avoid private text. Cancel cannot recall a sent request.</p>
+      <div id="azureStatus" role="status"></div>
+      <div id="azureResult" role="status" hidden dir="auto" tabindex="0"></div>
+      <div class="actions">
+        <button id="azureSend" class="primary" disabled aria-describedby="azureNotice" data-zh="发送至 Azure 翻译 · 可能收费">Send to Azure · charges may apply</button>
+        <button id="azureCancel" hidden data-zh="取消">Cancel</button>
+      </div>
+      <button id="azureForget" data-zh="清除密钥并撤销访问权限">Clear key and revoke access</button>
+    </section>
+  </main>
+  <script src="core.js"></script>
+  <script src="reader.js"></script>
+  <script src="popup.js"></script>
+  <script src="azure.js"></script>
+  <script src="azure-popup.js"></script>
+</body>
+</html>
