@@ -377,7 +377,7 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   // PiP shows the native original, so it is no longer in held. Keep a
   // separate identity check for both selected tracks until the user returns.
   let pipPair=null;
-  function rememberPair() {
+  function rememberPair(reloaded=false) {
     if (player || !initialMedia || initialObject || !selected(target)) return null;
     const sourceNode=initialSrc ? null : Array.from(video.children || []).find(el=>
       el.localName==="source" && el.src===initialMedia);
@@ -386,15 +386,15 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
       const track=selected(field);
       return {field,track,binding:trackBinding(track)};
     });
-    return {sourceNode,pair,reloaded:false};
+    return {sourceNode,pair,reloaded};
   }
-  function samePair() {
+  function samePair({editing=false}={}) {
     if (!pipPair || !sameMedia() || video.src!==initialURL || changedByPlayer()) return false;
     const {sourceNode,pair}=pipPair;
     if (sourceNode && (sourceNode.parentNode!==video || sourceNode.src!==initialMedia)) return false;
     const live=[...video.textTracks].filter(C.isCaption);
     return !live.some(t=>t.mode==="showing" && expectedModes.get(t)!=="showing") &&
-      pair.every(({field,track,binding})=>selected(field)===track && live.includes(track) &&
+      pair.every(({field,track,binding})=>(editing || selected(field)===track) && live.includes(track) &&
         binding && retained(track,binding,false));
   }
   function endReload() {
@@ -457,12 +457,19 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     }
   }
   function applyTracks() {
+    // The select already holds the user's new choice. Verify the previous
+    // bindings before replacing them so a site change still takes priority.
+    const canRemember=!pipPair || samePair({editing:true});
+    if (!canRemember && pipPair.reloaded) return endReload();
     revision++;
     if (source.value===target.value) target.value="";
     resetTranslation();
     for (const option of target.options) option.disabled=option.value===source.value;
     from.parentNode.hidden=!!C.language(selected(source)?.language);
-    if (nativeOnly) applyModes();
+    if (nativeOnly) {
+      applyModes();
+      if (active && inPip() && canRemember) pipPair=rememberPair(pipPair?.reloaded);
+    }
     checkPack();refresh();
   }
   function stillWatching() {

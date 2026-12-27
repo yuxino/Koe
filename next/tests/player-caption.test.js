@@ -542,6 +542,65 @@ test("PiP reload preserves both native lines only for the same movie and the sam
   }
 });
 
+function editInPip(kind="html",second=true) {
+  const list=[track(),track("ja","disabled","こんにちは"),track("fr","disabled","Bonjour")];
+  const s=setup("native",list,({video})=>{
+    video.src=video.currentSrc;
+    video.getAttribute=k=>k==="src"?video.src:null;
+    if (kind==="html") video.children=list.map(track=>({localName:"track",parentNode:video,track,src:track.language+".vtt"}));
+    if (kind==="script") for (const t of list) t.cues=t.activeCues.slice();
+  });
+  const session=s.page.KoeNativeSession;
+  if (second) s.change("target","1");
+  s.document.pictureInPictureElement=s.video;
+  s.video.dispatchEvent(new Event("enterpictureinpicture"));
+  return {s,list,session,reload() {
+    s.video.dispatchEvent(new Event("emptied"));
+    s.video.dispatchEvent(new Event("loadedmetadata"));
+  },leave() {
+    s.document.pictureInPictureElement=null;
+    s.video.dispatchEvent(new Event("leavepictureinpicture"));
+  }};
+}
+
+for (const when of ["first-in-pip","before-reload","after-reload","after-two-reloads"]) {
+  test("PiP honors the second track picked in Koe: "+when,()=>{
+    const {s,list,session,reload,leave}=editInPip("html",when!=="first-in-pip");
+    if (when.startsWith("after-")) reload();
+    s.change("target","2");
+    if (when!=="after-reload") reload();
+    leave();
+    assert.equal(s.page.KoeNativeSession,session);
+    assert.equal(s.controls.secondary.textContent,"Bonjour");
+    assert.deepEqual(list.map(t=>t.mode),["hidden","disabled","hidden"]);
+    s.stop();
+    assert.deepEqual(list.map(t=>t.mode),["showing","disabled","disabled"]);
+  });
+}
+
+for (const kind of ["html","script"]) test("a Koe edit cannot adopt a rebound "+kind+" track in PiP",()=>{
+  for (const after of [false,true]) {
+    const {s,list,reload,leave}=editInPip(kind);
+    if (after) reload();
+    if (kind==="html") s.video.children[0].src="different.vtt";
+    else list[0].cues[0]={text:"new episode"};
+    s.change("target","2");
+    if (!after) reload();
+    leave();
+    assert.equal(s.page.KoeNativeSession,undefined);
+    assert.equal(list[0].mode,"showing");
+  }
+});
+
+test("unverified cues still allow a normal edit when the media never reloads",()=>{
+  const {s,session,leave}=editInPip("unbound");
+  s.change("target","2");
+  leave();
+  assert.equal(s.page.KoeNativeSession,session);
+  assert.equal(s.controls.secondary.textContent,"Bonjour");
+  s.stop();
+});
+
 test("reloading media releases only retained track elements, including borrowed PiP modes",()=>{
   for (const signal of ["emptied","src","currentSrc","pip","early-stop"]) {
     const s=retainedTracks();
