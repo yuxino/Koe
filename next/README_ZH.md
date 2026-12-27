@@ -1,34 +1,43 @@
 <img src="artwork/koe.png" width="120" height="120" alt="Koe">
 
-# Koe Beta 0.2.4
+# Koe Beta
 
-读网页时对照原文和译文，看视频时加一条现成字幕或本地译文。这个版本在 [草稿 PR #2](https://github.com/yuxino/Koe/pull/2) 的 `next/` 里，与 Koe 1.9.6 和 Helper 分开使用。
+读网页时对照原文和译文，划选短句随时查词，看视频时加一行字幕。[下载已发布的 0.2.6 Beta](https://github.com/yuxino/Koe/releases/tag/v0.2.6-beta)。0.2.7 仍是候选版，尚未发布。[草稿 PR #2](https://github.com/yuxino/Koe/pull/2) 中的扩展位于 `next/`，与 Koe 1.9.6 和 Helper 分开使用。
+
+本机翻译免费，无需密钥或登录。网页、划词和字幕共用 39 个语言选项。Chrome 会检查当前设备能否翻译所选语言对。浏览器语言为中文时显示简体中文，其他语言显示英文。
 
 ## 免安装体验
 
-**网页**　在 `next/` 中运行 `node scripts/build-reader-demo.cjs`，打开 `dist/Koe-Reading-0.2.4.html`。点「打开双语示例」看预写的中英文对照，试着改写观察记录、再添一条笔记，按 Alt + J 切回原文。点「用 Chrome 本机翻译」才会使用可用的浏览器模型。两种方式都用扩展里的阅读代码。
+**网页**　下载并打开 [Koe-Reading-0.2.6.html](https://github.com/yuxino/Koe/releases/download/v0.2.6-beta/Koe-Reading-0.2.6.html)。点「打开双语示例」看预写的中英文对照。试着选中 field guide，点「翻译」查词，或按 Alt + J 对照原文。点「用 Chrome 本机翻译」可试用浏览器提供的本机模型。
 
-**字幕**　运行 `node scripts/build-demo.cjs`，双击生成的 `dist/Koe-Beta-Try.html`。点「打开字幕」，第二条选「简体中文」，把进度拖到 2.6 秒。六秒原创无声短片、两条 WebVTT 字幕和扩展的字幕脚本都在文件里，断网也能看双语字幕。这个页面只能体验自带短片。
+**0.2.7 候选版**　在 `next/` 下运行 `node scripts/build-feed-demo.cjs`，打开 `dist/Koe-Beta-0.2.7-Feed.html`。翻译时点「New post」新增帖子或点「Change topic」换一条内容。「整个网页」现在也会翻译可见按钮文字和可点击的帖子。帖子标了语言时，优先按该语言翻译。需要下载额外语言包时可以点对应语言确认，不支持的语言保留原文。[验收记录](FEED-QA.md)
+
+**字幕**　下载并打开 [Koe-Beta-0.2.6-Try.html](https://github.com/yuxino/Koe/releases/download/v0.2.6-beta/Koe-Beta-0.2.6-Try.html)。点「打开字幕」，第二条选「简体中文」，把进度拖到 2.6 秒。六秒无声短片和两条 WebVTT 字幕都能离线播放。两个示例都不含扩展工具栏和 Azure 入口。
 
 ## 在其他网页上使用
 
-1. 运行 `npm run package:preview`。把 `dist/Koe-Beta-0.2.4.zip` 解压到新文件夹。在允许加载未打包扩展的 Chromium 浏览器里选择含 `manifest.json` 的目录。请保留原来的 Koe 和设置。
-2. 在桌面 Chrome 打开一篇文章，点工具栏里的「Koe Beta → 网页翻译」，确认语言后点「翻译网页」。也可运行 `npm run fixture` 后打开[本地测试文章](http://127.0.0.1:8774/reading.html)。扩展仅使用 `activeTab` 和 `scripting` 两项权限。
-3. 体验字幕时，打开终端显示的本机地址，点「视频字幕 → 在当前页打开字幕」。选原文和第二条字幕。点「收起」保留字幕，点「停止 Koe」恢复原生轨道。卸载时只移除「Koe Beta」。
+1. 把 [Koe-Beta-0.2.6.zip](https://github.com/yuxino/Koe/releases/download/v0.2.6-beta/Koe-Beta-0.2.6.zip) 解压到新文件夹。如已装旧版 **Koe Beta**，请先停用旧 Beta。保留 Koe 1.9.6 和 Helper。如果设备允许，在 Chrome 的「扩展程序」页开启「开发者模式」，点「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。需手动更新，设置不会迁移。
+2. 在桌面 Chrome 打开一篇文章，点工具栏里的「Koe Beta → 网页翻译」，确认语言后点「翻译网页」。必需权限为 `activeTab` 和 `scripting`。
+3. 在视频页先打开播放器的字幕，再点「视频字幕 → 在当前页打开字幕」。选原文和第二条字幕。点「收起」保留字幕，点「停止 Koe」恢复原生轨道。卸载时只移除「Koe Beta」。
 4. 试本地翻译时，先选目标语言。若出现提示，点「开始翻译」。Chrome 在新网站上可能再次询问，已有语言包也会出现这个提示。必要时浏览器会联网下载。显示进度不代表翻译已启动。取消准备会终止本次请求，后续下载与缓存由浏览器管理。浏览器或语言组合不支持时，可以继续看原有字幕。
-
-无需付费 API、登录、麦克风或录音，没有云翻译。模型会译错词，实测曾把 caption 译成“标题”。浏览器语言为中文时显示简体中文，其他语言显示英文。
 
 ## 阅读时怎么用
 
-- 默认「正文优先」。要看导航等更多文字，选「整个网页」。先在网页上选中文字再打开 Koe，可以只翻所在段落。原文语言会参考网页标记，可手动改。
+- 先选中文字再打开 Koe。点「只翻译选中文字」查词或翻短句，每次最多 2,000 个字符。想看上下文可点「翻译选中段落」。在「双语」或「原文」模式下，选中原文后点旁边的「翻译」即可查词。按 Esc 关闭卡片。
+- 默认「正文优先」。要看导航等更多文字，选「整个网页」。原文语言可手动调整。网页脚本可以读取插入页面的译文。
 - 网站重新生成正文时，Koe 会尽量让你读的那一段留在原处。网址、段落原文和结构都要能对上。如果网站换掉了表单，Koe 无法找回网站丢弃的草稿。
 - 如果本机翻译中断，点「重试」。Koe 会保留已翻好的段落，重新连接浏览器的翻译器。如果浏览器要求确认，再点「开始翻译」。等待时可以继续看原文。
 - 在「原文」「双语」「译文」之间切换，无需重新翻译。按 Alt + J 在原文和上次的阅读模式之间来回对照。点 koe 标志收起。往下滚就会继续翻，切回原文会暂停排队任务。
-- 在双语行里选中不合适的译词，点「译词」输入替换词并应用。点已添加的词可撤销。每次最多改 16 个词，只按字面替换本页译文。停止后清除，本机只记住上次选的目标语言和启动模式。
+- 在双语行里选中不合适的译词，点「译词」输入替换词并应用。点已添加的词可撤销。每次最多改 16 个词，只按字面替换本页译文。停止后清除。阅读工具会在本机记住目标语言和启动模式。
 - 关闭阅读工具后恢复网页，字幕可以继续用。弹窗里的「停止 Koe」会一起关闭。网页翻译跳过表单、代码块、编辑器、内嵌页和 Shadow DOM，目前不处理 PDF 或图片。仅译文时部分强调样式可能移位。模型丢失链接位置时，该段保留双语，方便继续点击原链接。
 
-具体的模型表现和测试边界见[竞品分析与网页验收](READING-QA.md)。
+具体测试范围见[网页验收](READING-QA.md)和[划词验收](LOOKUP-QA.md)。
+
+## 可选的 Azure 选文翻译
+
+点「用自己的 Azure 密钥翻译选文」，检查完整预览。这里有 129 个语言和书写系统选项，需自备 Azure Translator 单服务 Global 密钥。点「发送至 Azure 翻译」才会申请访问 `api.cognitive.microsofttranslator.com`，并将选文、语言对和密钥发送给 Microsoft。可能产生费用，请勿发送私密内容。取消无法撤回已发送的请求。Koe 不会自动转用 Azure。
+
+默认临时使用密钥。勾选保存并成功翻译后，密钥会以**未加密**形式保存在此浏览器中。点「清除密钥并撤销访问权限」可移除密钥和站点授权。[Azure 验收](BYOK-QA.md)仅离线模拟了授权和响应，未验证真实服务的鉴权、译文或计费。
 
 ## 视频支持范围
 
@@ -40,8 +49,14 @@
 - 播放器容器全屏时保留 Koe 面板。视频本身全屏时交给浏览器显示所选的原生字幕，标准画中画交回原文轨。小窗能否显示字幕取决于浏览器，退出后恢复本地翻译。
 - 无字幕视频不做语音识别。未接入 B 站、Netflix、跨域内嵌播放器或私有字幕接口。音频识别可用 [Mimi](https://github.com/yuxino/Mimi)。
 
+### 0.2.7 候选版的字幕变化
+
+- **原生字幕轨**　停止 Koe 后，播放器会恢复原先的字幕设置，原本同时显示的两条字幕也会一起恢复。如果你在播放器里换了语言或关了 CC，Koe 会保留你的选择。切换视频后，Koe 不会沿用上个视频的字幕设置。
+- **播放器可见字幕**　在 YouTube、Video.js 或 Plyr 里先打开 CC。Koe 读到当前播放器显示的字幕文字后，默认保留原字幕。勾选「用 Koe 显示原字幕」可把原文和译文放在一起。若 Koe 无法显示原文或翻译失败，播放器仍会显示原字幕。
+- **验证范围**　本地测试使用浏览器原生字幕轨，Video.js 和 Plyr 的字幕元素由测试页模拟。[此前的 YouTube 实测](BETA-QA.md)覆盖两节 MIT 公开课。新选项在真实网站上替换原字幕的效果，以及画中画小窗能否显示字幕，均未验证。
+
 ## 验证
 
-在 `next/` 下运行 `npm run check` 和 `npm test`。现有浏览器 CI 使用 `npm ci`、`npx playwright install --with-deps chromium` 和 `npm run qa`。测试用的本机站点授权和脚本不会进入 ZIP。详见 [Beta 验收](BETA-QA.md)、[早期记录](QA.md)、[竞品调研](site/RESEARCH.md) 和 [English](README.md)。
+在 `next/` 中运行 `npm run package:preview`、`node scripts/build-reader-demo.cjs` 和 `node scripts/build-demo.cjs`，当前源码生成的文件位于 `dist/`。运行 `npm run fixture` 可打开[本地测试文章](http://127.0.0.1:8774/reading.html)和[视频](http://127.0.0.1:8774/)。
 
-本次只提供独立候选包，未上架、迁移或自动升级。旧版本、更新器及官网保持原样。
+运行 `npm run check` 和 `npm test`。浏览器 CI 使用 `npm ci`、`npx playwright install --with-deps chromium` 和 `npm run qa`。测试用的本机站点授权和后台脚本不会进入 ZIP。详见 [Beta 验收](BETA-QA.md)、[早期记录](QA.md)、[竞品调研](site/RESEARCH.md) 和 [English](README.md)。

@@ -11,7 +11,8 @@
     // A document's language often describes the UI, not every post or quotation.
     const script = text.match(/\p{L}/gu);
     const majority = pattern => script.filter(c => pattern.test(c)).length > script.length * .7;
-    if (to.startsWith("zh") && !from.startsWith("zh") &&
+    // Short Japanese labels such as 受付終了 can consist entirely of Han.
+    if (to.startsWith("zh") && from !== "ja" && !from.startsWith("zh") &&
         majority(/\p{Script=Han}/u) && !/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return false;
     if (to === "ja" && /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return false;
     if (to === "ko" && majority(/\p{Script=Hangul}/u)) return false;

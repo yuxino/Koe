@@ -3,7 +3,7 @@
   const D = globalThis.KoePageDOM;
   const {translateParagraph, flat, glossary} = globalThis.KoeReader;
 
-  function start(options, translator, notify) {
+  function start(options, translator, notify, pool) {
     const {scope, to, from, selection} = options;
     let mode = options.mode, roots = D.roots(scope, selection), correct = text => text;
     const entries = new Map(), queue = new Set(), failures = new Set(), scans = new Map();
@@ -12,6 +12,8 @@
     const inScope = el => el.isConnected && roots.some(root => root.contains(el));
     const rewrites = new WeakMap();
     const nearby = new Set();
+    const waiting = new Map();
+    let unchanged = 0;
     let bookmark;
 
     // scrollIntoView can round a paragraph start just above the viewport.
@@ -90,7 +92,11 @@
       if (updateTimer || !active) return;
       updateTimer = setTimeout(() => {
         updateTimer = 0;
-        notify({done, failed:failures.size, mode, interrupted,
+        const missing = [];
+        for (const [code,group] of waiting) {
+          if ([...group.entries].some(entry => entry.near)) missing.push({code,reason:group.reason});
+        }
+        notify({done, unchanged, missing, failed:failures.size, mode, interrupted,
           pending:!interrupted && (busy || queue.size > 0 || scans.size > 0)});
       }, 45);
     }
@@ -98,6 +104,14 @@
     function clear(entry) {
       queue.delete(entry);
       failures.delete(entry);
+      if (entry.waiting) {
+        const group = waiting.get(entry.waiting);
+        group?.entries.delete(entry);
+        if (group && !group.entries.size) waiting.delete(entry.waiting);
+        entry.waiting = null;
+      }
+      unchanged -= entry.unchanged;
+      entry.unchanged = 0;
       done -= entry.count;
       for (const unit of entry.units) D.clear(unit);
       entry.units = [];
@@ -112,6 +126,14 @@
       if (!entry) return;
       clear(entry);
       observer.unobserve(el);
+      if (entry.proxy) {
+        const dependents = proxies.get(entry.proxy);
+        dependents.delete(entry);
+        if (!dependents.size) {
+          proxies.delete(entry.proxy);
+          proxyObserver.unobserve(entry.proxy);
+        }
+      }
       nearby.delete(entry);
       entries.delete(el);
     }
@@ -120,20 +142,56 @@
       if (!entry.read && entry.near) queue.add(entry);
     }
 
+    function visibility(entry, record) {
+      const r = record.boundingClientRect;
+      entry.near = record.isIntersecting && r.width > 0 && r.height > 0;
+      if (entry.near) { nearby.add(entry); enqueue(entry); }
+      else { nearby.delete(entry); queue.delete(entry); }
+      if (entry.waiting) update();
+    }
+    // display:contents has text but no box. Share one observation of the
+    // nearest box, keeping the original text owner for edits and restoration.
+    const proxies = new Map();
+    let proxyObserver;
+    const margin = {rootMargin:"360px 0px"};
     const observer = new IntersectionObserver(records => {
-      for (const {target, isIntersecting, boundingClientRect:r} of records) {
+      for (const record of records) {
+        const {target,boundingClientRect:r} = record;
         const entry = entries.get(target);
         if (!entry) continue;
-        entry.near = isIntersecting && r.width > 0 && r.height > 0;
-        if (entry.near) { nearby.add(entry); enqueue(entry); }
-        else { nearby.delete(entry); queue.delete(entry); }
+        if (!r.width && !r.height && getComputedStyle(target).display === "contents") {
+          let box = target.parentElement;
+          while (box && getComputedStyle(box).display === "contents") box = box.parentElement;
+          if (box) {
+            observer.unobserve(target);
+            proxyObserver ||= new IntersectionObserver(batches => {
+              for (const batch of batches) {
+                const group = proxies.get(batch.target);
+                if (!group) continue;
+                group.last = batch;
+                for (const item of group) visibility(item,batch);
+              }
+              pump();
+            },margin);
+            if (!proxies.has(box)) {
+              proxies.set(box,new Set());
+              proxyObserver.observe(box);
+            }
+            const group = proxies.get(box);
+            group.add(entry);
+            entry.proxy = box;
+            if (group.last) visibility(entry,group.last);
+            continue;
+          }
+        }
+        visibility(entry,record);
       }
       pump();
-    }, {rootMargin:"360px 0px"});
+    }, margin);
 
     function track(el) {
       if (entries.has(el) || !inScope(el)) return;
-      const entry = {el, count:0, units:[], next:0, revision:0, read:false, near:false};
+      const entry = {el, count:0, unchanged:0, units:[], next:0, revision:0, read:false, near:false};
       entries.set(el, entry);
       observer.observe(el);
     }
@@ -189,11 +247,11 @@
       for (const record of records) {
         // Don't retraverse a whole application for animations or styling.
         if (record.attributeName === "class") {
-          const blocked = /(?:^|\s)(?:notranslate|sr-only|visually-hidden)(?:\s|$)/;
+          const blocked = /(?:^|\s)(?:notranslate|sr-only|visually-hidden|CodeMirror|monaco-editor|ytp-caption-window-container|ytp-caption-segment|vjs-text-track-display|vjs-text-track-cue|plyr__captions?)(?:\s|$)/;
           if (blocked.test(record.oldValue || "") === blocked.test(record.target.getAttribute("class") || "")) continue;
         }
         const node = record.target.nodeType === 3 ? record.target.parentElement : record.target;
-        if (!node || node.closest("[data-koe-reader]")) continue;
+        if (!node || node.closest("[data-koe-reader],[data-koe-lookup]")) continue;
         const parent = node.closest(D.block);
         if (parent) {
           // Don't fight a framework that repeatedly strips foreign nodes.
@@ -208,6 +266,12 @@
           dirty.add(parent);
         }
         if (record.type === "attributes") {
+          if (record.attributeName === "lang" || record.attributeName === "role") {
+            // A recycled span may become (or cease to be) its own text unit.
+            const prior = node.parentElement?.closest(D.block);
+            if (prior) dirty.add(prior);
+            if (entries.has(node) && !node.matches(D.block)) forget(node);
+          }
           if (node.matches(D.block)) dirty.add(node);
           for (const el of node.querySelectorAll(D.block)) if (entries.has(el)) dirty.add(el);
           changes.add(node);
@@ -273,14 +337,28 @@
           for (; entry.next < entry.units.length; entry.next++) {
             const unit = entry.units[entry.next];
             try {
-              const {display, values} = await translateParagraph(unit.runs, from, source => {
+              const code = unit.from || from;
+              let engine = translator;
+              if (code !== from) {
+                try { engine = await pool.acquire(code); }
+                catch (error) {
+                  if (!current()) break;
+                  if (!waiting.has(code)) waiting.set(code,{reason:error.code,entries:new Set()});
+                  entry.waiting = code;
+                  waiting.get(code).entries.add(entry);
+                  break;
+                }
+                sync();
                 check();
-                return translator.translate(source);
+              }
+              const {display, values} = await translateParagraph(unit.runs, code, source => {
+                check();
+                return engine.translate(source);
               });
               sync();
               check();
               const same = values.every((value, i) => flat(value) === flat(display[i].text));
-              if (same) continue;
+              if (same) { unchanged++; entry.unchanged++; continue; }
               unit.display = display;
               unit.values = values;
               // Prefetch can insert a whole line above the reader. Compensate
@@ -353,7 +431,7 @@
     }
 
     mutations.observe(document.documentElement, {subtree:true, childList:true, characterData:true,
-      attributes:true, attributeOldValue:true, attributeFilter:["class","hidden","open","aria-hidden","translate","inert","contenteditable","lang"]});
+      attributes:true, attributeOldValue:true, attributeFilter:["class","hidden","open","aria-hidden","translate","inert","contenteditable","lang","role","data-private"]});
     roots.forEach(scan);
     document.addEventListener("visibilitychange", pump);
     document.addEventListener("scrollend", rememberPosition);
@@ -361,6 +439,22 @@
     return {
       setMode:next => repaint(next),
       setTerms:terms => repaint(mode, terms),
+      async prepareLanguage(code, progress) {
+        sync();
+        if (!active || !waiting.has(code)) return;
+        await pool.confirm(code,progress);
+        if (!active) return;
+        sync();
+        const group = waiting.get(code);
+        waiting.delete(code);
+        for (const entry of group?.entries || []) {
+          entry.waiting = null;
+          entry.read = false;
+          enqueue(entry);
+        }
+        update();
+        pump();
+      },
       resume() {
         interrupted = false;
         update();
@@ -379,6 +473,10 @@
         D.recoverCopies(pending);
         mutations.disconnect();
         observer.disconnect();
+        proxyObserver?.disconnect();
+        proxies.clear();
+        pool?.dispose();
+        waiting.clear();
         document.removeEventListener("visibilitychange", pump);
         document.removeEventListener("scrollend", rememberPosition);
         clearTimeout(updateTimer);

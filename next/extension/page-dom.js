@@ -3,20 +3,29 @@
 (() => {
   "use strict";
   const {flat, readable, language} = globalThis.KoeReader;
-  const block = "p,h1,h2,h3,h4,h5,h6,li,dt,dd,blockquote,figcaption,caption,td,th,summary,div,section,article,main,address,header,footer,nav,aside,body,[role=heading],[role=paragraph]";
+  const controls = "button,label,[role=button],[role=menu],[role=toolbar],[role=menuitem],[role=tab]";
+  const links = ":is(nav,aside,header,footer,[role=navigation],[role=menu],[role=toolbar],[role=tablist]) a";
+  const block = [
+    "p,h1,h2,h3,h4,h5,h6,li,dt,dd,blockquote,figcaption,caption,td,th,summary,div,section,article,main,address,header,footer,nav,aside,body,[role=heading],[role=paragraph]",
+    controls, links, ":is(header,nav,[role=banner],[role=navigation]) > :is(strong,span)",
+    ":is(span,a,strong,b,em,i,small,bdi,time)[lang]"
+  ].join(",");
   const editable = [
     "input,textarea,select,option,form,[contenteditable]:not([contenteditable=false i])",
-    "[role=textbox],[role=searchbox],.CodeMirror,.monaco-editor"
+    "[role=textbox],[role=searchbox],[role=combobox],[role=spinbutton],.CodeMirror,.monaco-editor,[data-private]"
   ].join(",");
   const excluded = [
     editable,
     "script,style,template,noscript,svg,math,canvas,iframe,object,embed,audio,video",
-    "pre,code,kbd,samp,var,button,label,[role=button],[role=menu],[role=toolbar]",
+    "pre,code,kbd,samp,var",
     "[hidden],[inert],[aria-hidden=true i],[translate=no i],.notranslate,.sr-only,.visually-hidden",
     ".katex,mjx-container,.material-icons,.material-symbols-outlined",
-    "#movie_player,.ytp-caption-window-container,[data-koe-reader],[data-koe-line]"
+    "#movie_player,.ytp-caption-window-container,.ytp-caption-segment,.vjs-text-track-display,.vjs-text-track-cue,.plyr__captions,.plyr__caption",
+    "[data-koe-reader],[data-koe-lookup],[data-koe-line]"
   ].join(",");
   const navigation = "nav,aside,footer,[role=navigation],[role=contentinfo],[role=banner],body>header";
+  const rejectFor = scope => scope === "page" ? excluded :
+    [excluded,controls,scope === "article" ? navigation : ""].filter(Boolean).join(",");
   function canSee(el) {
     const visible = el.checkVisibility({opacityProperty:true, visibilityProperty:true, contentVisibilityAuto:true});
     const css = getComputedStyle(el);
@@ -74,7 +83,7 @@
     if (scope !== "article") return [document.body];
     const primary = [];
     for (const el of document.querySelectorAll("main,[role=main],article")) {
-      if (!el.closest(excluded + "," + navigation) && !primary.at(-1)?.contains(el) && canSee(el)) primary.push(el);
+      if (!el.closest(rejectFor(scope)) && !primary.at(-1)?.contains(el) && canSee(el)) primary.push(el);
     }
     if (!primary.length) return [document.body];
     return primary.map(el => {
@@ -99,7 +108,7 @@
 
   // Traverse lazily. A large thread must not delay the first screen.
   function* candidates(root, scope, selection) {
-    const reject = scope === "article" ? excluded + "," + navigation : excluded;
+    const reject = rejectFor(scope);
     if (!root?.isConnected || root.closest(reject) || (selection && !selection.intersectsNode(root))) return;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, node =>
       node.matches(reject) || (selection && !selection.intersectsNode(node))
@@ -109,10 +118,17 @@
     }
   }
 
-  function paragraphs(el, {from, to, selection}) {
-    if (!el.isConnected || el.closest(excluded) || !canSee(el)) return [];
-    const tag = language(el.closest("[lang]:not(html)")?.lang);
-    if (tag === to && tag !== from) return [];
+  function paragraphs(el, {from, to, selection, scope}) {
+    if (!el.isConnected || el.closest(rejectFor(scope)) || !canSee(el)) return [];
+    const declared = el.closest("[lang]:not(html)")?.lang?.trim();
+    const tag = language(declared);
+    if (tag === to) return [];
+    // The page language may only describe the shell of a multilingual feed.
+    if (scope === "page" && declared) {
+      // Never feed an explicitly unsupported language to an unrelated model.
+      if (!tag) return [];
+      from = tag;
+    }
     const result = [];
     let runs = [], end = null;
     function flush() {
@@ -126,7 +142,7 @@
       const prose = flat(runs.filter(r => !r.literal).map(r => r.text).join(" "));
       if (end && prose && readable(prose, from, to) &&
           (!selection || runs.some(run => run.nodes.some(n => selectsText(selection,n.node))))) {
-        result.push({runs, end});
+        result.push({runs, end, from});
       }
       runs = [];
       end = null;
@@ -265,6 +281,11 @@
     line.dir = "auto";
     line.translate = false;
     line.style.cssText = "display:block!important;margin-block:.35em .1em;padding-inline-start:min(.7em,12px);border-inline-start:2px solid #9b7bdaaa;color:inherit;line-height:1.55;overflow-wrap:anywhere;white-space:normal;text-indent:0;font-size:.96em;letter-spacing:normal;text-transform:none";
+    if (unit.end.parentElement.matches(controls + "," + links)) {
+      // Keep the original hit target and accessible name of small controls.
+      line.style.cssText += ";pointer-events:none;margin:0;padding:0;border:0;line-height:1.3;font-size:.88em";
+      line.setAttribute("aria-hidden","true");
+    }
     if (unit.end.parentElement.matches("h1,h2,h3,[role=heading]")) {
       line.style.fontSize = ".78em";
       line.style.lineHeight = "1.4";

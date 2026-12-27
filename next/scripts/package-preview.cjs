@@ -22,7 +22,7 @@ for (const field of ['host_permissions', 'optional_permissions',
 }
 
 const files = [
-  'manifest.json', 'core.js', 'content.js', 'reader.js', 'page-dom.js', 'page-session.js', 'lookup.js', 'page.js',
+  'manifest.json', 'core.js', 'content.js', 'reader.js', 'page-dom.js','source-pool.js', 'page-session.js', 'lookup.js', 'page.js',
   'popup.html', 'popup.css', 'popup.js', 'azure.js', 'azure-popup.js',
   'icons/icon-16.png', 'icons/icon-32.png', 'icons/icon-48.png', 'icons/icon-128.png'
 ];

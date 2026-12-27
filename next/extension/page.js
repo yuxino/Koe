@@ -63,6 +63,9 @@
     const detail = add(dock,"div",{class:"detail"});
     const status = add(detail,"span",{role:"status"});
     const accept = add(detail,"button",{class:"confirm"});
+    const packs = add(dock,"div",{class:"packs",hidden:""});
+    const packHint = add(packs,"div",{role:"status"});
+    const packButtons = add(packs,"div",{class:"row"});
     const reopen = add(root,"button",{class:"reopen",title:t("Show reading controls","展开阅读工具")},"koe");
     reopen.hidden = true;
     // Corrections belong only to this tab's session. Never change a site's text
@@ -145,9 +148,45 @@
       for (const [key,button] of buttons) button.setAttribute("aria-pressed", String(key === mode));
       session.setMode(next);
     }
-    let reconnecting = false;
-    function update({done,failed,pending,interrupted}) {
+    let reconnecting = false, preparing = "", missing = [], packKey = "", unchanged = 0;
+    function showPacks() {
+      packs.hidden = mode === "original" || (!preparing && !missing.length);
+      if (preparing || packs.hidden) return;
+      const key = JSON.stringify(missing);
+      if (key === packKey) return;
+      packKey = key;
+      packButtons.replaceChildren();
+      packHint.textContent = t("These languages stay in the original. Choosing one may download a language pack.",
+        "这些语言暂时保留原文。点击后，浏览器可能会下载语言包。");
+      for (const {code,reason} of missing) {
+        const button = add(packButtons,"button",{type:"button",lang:code,dir:"auto"},languages[code]);
+        if (reason === "capacity") button.title = t("Switch one of the two additional language packs.","切换当前使用的两个附加语言包之一。");
+        button.onclick = async event => {
+          if (!event.isTrusted || preparing || !active) return;
+          preparing = code;
+          for (const sibling of packButtons.children) sibling.disabled = true;
+          packHint.textContent = languages[code] + " · " + globalThis.KoeNativeCore.packNotice(null,t);
+          try {
+            await session.prepareLanguage(code, progress => {
+              if (active) packHint.textContent = languages[code] + " · " + globalThis.KoeNativeCore.packProgress(progress,t);
+            });
+            missing = missing.filter(item => item.code !== code);
+            packKey = "";
+          } catch (error) {
+            packHint.textContent = languages[code] + " · " + (errors[error.code] || errors.unavailable);
+          } finally {
+            preparing = "";
+            for (const sibling of packButtons.children) sibling.disabled = false;
+            if (active) showPacks();
+          }
+        };
+      }
+    }
+    function update({done,failed,pending,interrupted,missing:languagesWaiting,unchanged:same}) {
       count = done;
+      unchanged = same;
+      missing = languagesWaiting;
+      showPacks();
       meter.textContent = pending ? done + "…" : t(String(done), done + " 段");
       meter.title = languages[from] + " → " + languages[to] + " · " +
         (t(done + " translated", "已翻译 " + done + " 段"));
@@ -157,7 +196,9 @@
           t("Retry","重试"), () => prepare());
       } else if (failed) {
         message(t(failed + " blocks failed", failed + " 处翻译失败"), t("Retry","重试"), () => session.retry());
-      } else if (!done && !pending && mode !== "original") {
+      } else if (!done && !pending && !missing.length && !preparing && mode !== "original") {
+        if (unchanged) return message(t("The browser returned the original text. Check the source language.",
+          "浏览器返回了原文，请核对原文语言。"));
         message(t("No translation here yet. Scroll or change the scope in Koe.","还没有译文。可向下滚动，或在 Koe 中调整翻译范围。"));
       } else message("");
     }
@@ -190,7 +231,8 @@
         reconnecting = false;
         if (session) session.resume();
         else {
-          session = globalThis.KoePageSession.start(options, translator, update);
+          const pool = globalThis.KoeSourcePool.create({model,primary:translator,from,to});
+          session = globalThis.KoePageSession.start(options, translator, update,pool);
           globalThis.KoeLookup?.watch({from,to}, model);
         }
       } catch (error) {
@@ -242,7 +284,7 @@
     document.addEventListener("keydown", shortcut);
     window.addEventListener("pagehide", stop);
     globalThis.KoePage = {stop, switchMode, show:() => collapse(false), anchorSelection:globalThis.KoePageDOM.anchorSelection,
-      state:() => ({from, to, scope, mode, count, ready:Boolean(session)})};
+      state:() => ({from, to, scope, mode, count, unchanged, missing, ready:Boolean(session)})};
     prepare();
     return {ok:true};
   }
@@ -257,6 +299,7 @@
     "[aria-pressed=true]{color:var(--accent);background:var(--soft);font-weight:650}.close{font:21px/1 system-ui;padding:6px 9px}.meter{font-size:12px;margin:0 3px;font-variant-numeric:tabular-nums;color:var(--accent)}.meter:empty{display:none}",
     ".detail{margin:5px 6px 6px;gap:10px;max-width:290px;line-height:1.6}.confirm{background:#6941a5;color:white;font-weight:650}.confirm:hover{background:#503084}",
     ".editor{border-top:1px solid #9074c834;margin:6px 6px 4px;padding:10px 0 2px;width:285px;max-width:calc(100vw - 60px);font-size:12px;line-height:1.5}.fields{display:flex;gap:6px;margin-top:9px}.fields input{color:var(--ink);border:1px solid #9074c866;font:inherit;min-width:0;flex:1;border-radius:8px;padding:6px 8px;background:transparent}.terms{display:flex;flex-wrap:wrap;gap:4px;max-height:110px;overflow:auto}.terms:not(:empty){margin-top:8px}.terms button,.edit[aria-expanded=true]{color:var(--accent);background:var(--soft);overflow-wrap:anywhere;max-width:100%}.edit{font-size:12px;padding:6px}",
+    ".packs{border-top:1px solid #9074c834;margin:6px;padding-top:7px;max-width:min(290px,100vw - 58px);font-size:12px}.packs .row{justify-content:start;margin-top:6px;gap:5px}.packs button{background:var(--soft);color:var(--accent);padding:6px 10px}.packs button:disabled{opacity:.65;cursor:wait}",
     "@media(max-width:405px){button{padding:7px 6px}.meter{display:none}.row{gap:0}}"
   ].join("\n");
   globalThis.KoeStartPage = open;

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Koe Beta",
   "description": "Translate pages, selections and subtitles on device. Optionally send selected text to Azure Translator with your own key.",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "permissions": [
     "activeTab",
     "scripting"

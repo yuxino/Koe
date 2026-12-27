@@ -6,7 +6,7 @@ const root = path.resolve(__dirname,"..");
 const read = file => fs.readFileSync(path.join(root,file),"utf8");
 const icon = fs.readFileSync(path.join(root,"extension/icons/icon-128.png")).toString("base64");
 const version = require("../extension/manifest.json").version;
-const scripts = ["core","reader","page-dom","page-session","lookup","page"].map(name => read("extension/"+name+".js"));
+const scripts = ["core","reader","page-dom","source-pool","page-session","lookup","page"].map(name => read("extension/"+name+".js"));
 if (scripts.some(source => /<\/script/i.test(source))) throw Error("Unexpected script end tag");
 const fixture = read("fixture/reading.html");
 const body = fixture.slice(fixture.indexOf("<main>"),fixture.indexOf("<aside>"))

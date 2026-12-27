@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const fixture = fs.readFileSync(path.join(__dirname, "fixture/reading.html"), "utf8");
-const scripts = ["core","reader","page-dom","page-session","lookup","page"];
+const scripts = ["core","reader","page-dom","source-pool","page-session","lookup","page"];
 const options = {from:"en", to:"zh", mode:"dual", scope:"article"};
 const line = "[data-koe-line]";
 const waitForCount = (page, n) => page.waitForFunction(n => document.querySelectorAll("[data-koe-line]").length === n, n);
@@ -478,6 +478,21 @@ async function lookup(browser) {
   const empty = await open();
   assert.equal(empty.ok,false);
   assert.ok(empty.reason);
+  // The popup and the inline lookup both perform this check before reading.
+  assert.deepEqual(await p.evaluate(() => {
+    const result = [];
+    const label = document.querySelector("em");
+    const first = document.querySelector("main p").firstChild;
+    for (const [attr,value] of [["data-private",""],["role","combobox"],["role","spinbutton"]]) {
+      label.setAttribute(attr,value);
+      getSelection().setBaseAndExtent(label.firstChild,0,label.firstChild,3);
+      result.push(KoeLookup.read().ok);
+      getSelection().setBaseAndExtent(first,0,label.firstChild,3);
+      result.push(KoeLookup.read().ok);
+      label.removeAttribute(attr);
+    }
+    return result;
+  }),[false,false,false,false,false,false]);
   await p.evaluate(() => {
     const node = document.querySelector("main p").firstChild;
     getSelection().setBaseAndExtent(node,3,node,4);
@@ -699,9 +714,123 @@ async function preview(browser) {
   console.log("PASS offline reader, exact scripts, dynamic example, Alt+J and narrow and wide layouts");
 }
 
+async function multilingualFeed(browser) {
+  const html = fs.readFileSync(path.join(__dirname,"fixture/feed.html"),"utf8");
+  const {page:p,start,click,close} = await setup(browser,html,"en-US",1200);
+  await p.evaluate(() => {
+    const players = document.createElement("div");
+    players.innerHTML = '<div class="plyr__captions"><span class="plyr__caption">Do not translate this cue</span></div>' +
+      '<div class="vjs-text-track-display"><div class="vjs-text-track-cue">Leave captions to the player</div></div>';
+    document.querySelector("aside").append(players);
+  });
+  const initial = await p.locator("body").innerHTML();
+  const source = await p.evaluate(() => {
+    // Synthetic source labels prove routing, not native translation quality.
+    // The mock holds Spanish startup until the test releases it.
+    const audit = window.feedAudit = {checks:[],starts:[],requests:[],stops:[]};
+    window.Translator = {
+      async availability({sourceLanguage:from,targetLanguage:to}) {
+        audit.checks.push(from + ">" + to);
+        return from === "es" ? "downloadable" : "available";
+      },
+      async create({sourceLanguage:from,targetLanguage:to,monitor}) {
+        audit.starts.push(from + ">" + to);
+        if (from === "es") {
+          monitor({addEventListener(type,fn) { if (type === "downloadprogress") fn({loaded:.4}); }});
+          await new Promise(resolve => { window.finishPack = resolve; });
+        }
+        return {
+          async translate(text) {
+            audit.requests.push(from + " · " + text);
+            return text === "Share" ? text : from + " · " + text;
+          },
+          destroy() { audit.stops.push(from); }
+        };
+      }
+    };
+    return Object.fromEntries([...document.querySelectorAll("[data-check]")].map(el => [el.dataset.check,el.textContent]));
+  });
+  const expected = Object.entries(source).map(([id,text]) => (["ja","es"].includes(id) ? id : "en") + " · " + text);
+  const translated = expected.filter(s => s !== "en · Share").sort();
+  const spanish = p.getByRole("button",{name:"Español",exact:true});
+  assert.ok((await start({scope:"page"})).ok);
+  await spanish.waitFor();
+  await waitForCount(p,translated.length - 1);
+  assert.equal(await p.locator('[data-check="ja"] ' + line).textContent(),"ja · 受付終了");
+  assert.equal(await p.locator('[data-check="es"]').textContent(),source.es);
+  assert.equal(await p.locator('[data-check="share"]').textContent(),"Share");
+  assert.equal(await p.locator("[data-skip] " + line).count(),0);
+  await spanish.evaluate(button => button.click()); // A script cannot grant consent.
+  const before = await p.evaluate(() => window.feedAudit);
+  assert.deepEqual(before.checks.sort(),["en>zh","es>zh","ja>zh"]);
+  assert.deepEqual(before.starts.sort(),["en>zh","ja>zh"]);
+  assert.deepEqual(before.requests.sort(),expected.filter(s => !s.startsWith("es · ")).sort());
+
+  await spanish.click();
+  await p.locator(".packs [role=status]").filter({hasText:"40%"}).waitFor();
+  assert.ok(await spanish.isDisabled());
+  assert.equal(await p.locator('[data-check="es"]').textContent(),source.es);
+  await p.evaluate(() => window.finishPack());
+  await spanish.waitFor({state:"hidden"});
+  await waitForCount(p,translated.length);
+  await p.waitForFunction(n => KoePage.state().count === n && KoePage.state().unchanged === 1,translated.length);
+  assert.deepEqual((await p.locator(line + '[lang="zh"]').allTextContents()).sort(),translated);
+
+  // A virtual list reuses one element. The site can change only lang, even
+  // when the spelling is identical across two languages.
+  async function recycle(lang, text, result) {
+    await p.locator("#replace").evaluate((node,{lang,text}) => {
+      if (node.lang !== lang) node.lang = lang;
+      if (text) node.textContent = text;
+    },{lang,text});
+    await p.waitForFunction(result => {
+      const lines = document.querySelectorAll("#replace [data-koe-line]");
+      return result ? lines.length === 1 && lines[0].textContent === result : !lines.length;
+    },result);
+  }
+  for (let i=0; i<4; i++) {
+    await recycle("en","Canal","en · Canal");
+    await recycle("es",null,"es · Canal");
+    await recycle("zh",null,null);
+    await recycle("fa","فارسی",null);
+    await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    assert.equal(await p.locator("#replace").textContent(),"فارسی");
+    await recycle("en",source.replace,"en · " + source.replace);
+  }
+  await click("Original");
+  assert.equal(await p.locator("body").innerHTML(),initial);
+  await click("Both");
+  assert.deepEqual((await p.locator(line).allTextContents()).sort(),translated);
+  await click("Translation");
+  assert.equal(await p.locator('[data-check="ja"]').textContent(),"ja · 受付終了");
+  assert.equal(await p.locator('[data-check="es"]').textContent(),"es · " + source.es);
+  await click("Restore page and stop");
+  assert.equal(await p.locator("body").innerHTML(),initial);
+  assert.equal(await p.locator("[data-koe-reader],[data-koe-lookup],[data-koe-line]").count(),0);
+  const after = await p.evaluate(() => window.feedAudit);
+  assert.deepEqual(after.checks.sort(),["en>zh","es>zh","es>zh","ja>zh"]);
+  assert.deepEqual(after.starts.sort(),["en>zh","es>zh","ja>zh"]);
+  assert.deepEqual(after.requests.sort(),[...expected,"en · Canal","es · Canal"].sort());
+  assert.deepEqual(after.stops.sort(),["en","es","ja"]);
+
+  // A model that echoes everything must not produce duplicate lines or a
+  // misleading count of successful translations.
+  await p.evaluate(() => {
+    window.Translator.availability = async () => "available";
+    window.Translator.create = async () => ({translate:async text => text});
+  });
+  assert.ok((await start({scope:"page"})).ok);
+  await p.waitForFunction(n => KoePage.state().count === 0 && KoePage.state().unchanged === n,expected.length);
+  await p.locator(".detail [role=status]").filter({hasText:/returned the original text/i}).waitFor();
+  assert.equal(await p.locator("body").innerHTML(),initial);
+  await click("Restore page and stop");
+  await close();
+  console.log("PASS synthetic multilingual feed, explicit pack consent, recycled nodes and clean restoration (mock Translator)");
+}
+
 (async () => {
   const browser = await chromium.launch({headless:true, executablePath:process.env.CHROME_TEST || chromium.executablePath()});
   try {
-    for (const check of [reading,rebuilt,readingPosition,replacedArticle,reconnect,races,scopeAndDownload,selectionEdges,lookup,slowCheck,longPage,inline,links,preview]) await check(browser);
+    for (const check of [reading,rebuilt,readingPosition,replacedArticle,reconnect,races,scopeAndDownload,selectionEdges,lookup,slowCheck,longPage,inline,links,multilingualFeed,preview]) await check(browser);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

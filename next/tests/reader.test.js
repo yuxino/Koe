@@ -15,6 +15,9 @@ test("canonicalize language tags without confusing Traditional and Simplified Ch
   for (const tag of ["und","!!","",undefined,null,"constructor"]) assert.equal(language(tag),"");
 });
 test("skip target-language text, punctuation, URLs and counters but keep short headings", () => {
+  assert.equal(readable("受付終了","ja","zh"),true);
+  assert.equal(readable("受付終了","ja","zh-Hant"),true);
+  assert.equal(readable("今日已结束","en","zh"),false);
   for (const text of ["这一段已经是中文。","今天是 2026 年。","...","42.8","https://example.com/hello","page.js","dir/readme.md"]) {
     assert.equal(readable(text,"en","zh"),false);
   }

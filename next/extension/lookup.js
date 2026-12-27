@@ -4,7 +4,11 @@
   "use strict";
   if (globalThis.KoeLookup) return;
   const t = (en, zh) => /^zh(?:-|$)/i.test(navigator.language) ? zh : en;
-  const excluded = "input,textarea,select,option,form,[contenteditable]:not([contenteditable=false i]),[role=textbox],[role=searchbox],.CodeMirror,.monaco-editor,[data-koe-reader],[data-koe-lookup]";
+  const excluded = [
+    "input,textarea,select,option,form,[contenteditable]:not([contenteditable=false i])",
+    "[role=textbox],[role=searchbox],[role=combobox],[role=spinbutton],.CodeMirror,.monaco-editor,[data-private]",
+    "[data-koe-reader],[data-koe-lookup]"
+  ].join(",");
   const element = node => node.nodeType === 1 ? node : node.parentElement;
   function protectedSelection(range) {
     const root = element(range.commonAncestorContainer);
