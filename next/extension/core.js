@@ -51,7 +51,7 @@
   // methods, network, cue HTML injection or document-wide subtitle selectors.
   function renderedAdapter(root,video,kind,selector,problem) {
     const names={youtube:"YouTube",videojs:"Video.js",plyr:"Plyr"};
-    function sample() {
+    function sample(probe=false) {
       const issue=problem();
       if (issue) return {issue,text:"",nodes:[],top:null};
       const nodes=[],lines=[];
@@ -61,6 +61,7 @@
         if (kind!=="youtube" && node.closest(".video-js,.plyr")!==root) continue;
         if (node.closest?.('[aria-live="assertive"],.vjs-hidden,[hidden]')) continue;
         if (node.querySelector?.('a,button,input,textarea,select,video,script,style,[hidden],[role="button"],[contenteditable]')) continue;
+        if (probe) return {issue:null,nodes:[node]};
         const line=(node.innerText ?? node.textContent ?? "").trim();
         if (!line) continue;
         nodes.push(node);
@@ -110,37 +111,117 @@
     });
   }
 
+  function contains(container,node) {
+    for (let n=node;n;n=n.getRootNode?.().host) {
+      if (container===n || container.contains?.(n)) return true;
+    }
+    return false;
+  }
+
+  function deepElement(doc,key) {
+    let current=doc[key];
+    while (current?.shadowRoot?.[key] && current.shadowRoot[key]!==current) current=current.shadowRoot[key];
+    return current;
+  }
+
+  // Browser hit tests retarget an open component's video to the host.
+  // Follow only that path, never accepting the host itself as a video.
+  function hit(doc,x,y) {
+    let node=doc.elementFromPoint?.(x,y);
+    for (let i=0;node?.shadowRoot && i<8;i++) {
+      const next=node.shadowRoot.elementFromPoint?.(x,y);
+      if (!next || next===node) break;
+      node=next;
+    }
+    return node;
+  }
+
+  function inView(el) {
+    const doc=el.ownerDocument,view=doc.defaultView;
+    const full=deepElement(doc,"fullscreenElement");
+    if (!view || !visible(el) || (full && !contains(full,el))) return 0;
+    const r=el.getBoundingClientRect(),x=r.left??0,y=r.top??0;
+    return Math.max(0,Math.min(x+r.width,view.innerWidth)-Math.max(0,x))*
+      Math.max(0,Math.min(y+r.height,view.innerHeight)-Math.max(0,y));
+  }
+
+  // At activation only. Probe visible component hosts at a bounded number of
+  // points. Never walk the page tree, inspect a closed root or read frame text.
+  function captionSources(doc,hostname) {
+    const candidates=[],seen=new Set();
+    let budget=12;
+    function scan(owner,frames) {
+      const view=owner.defaultView;
+      if (!view) return;
+      const roots=new Set([owner]);
+      const yt=youtubeAdapter(owner,hostname);
+      if (!yt && owner.elementFromPoint) {
+        const cols=Math.min(12,Math.ceil(view.innerWidth/150));
+        const rows=Math.min(9,Math.ceil(view.innerHeight/96));
+        for (let i=0;i<cols;i++) for (let j=0;j<rows;j++) {
+          const x=(i+.5)*view.innerWidth/cols,y=(j+.5)*view.innerHeight/rows;
+          let node=owner.elementFromPoint(x,y);
+          for (let n=0;node?.shadowRoot && n<6;n++) {
+            roots.add(node.shadowRoot);
+            const next=node.shadowRoot.elementFromPoint?.(x,y);
+            if (!next || next===node) break;
+            node=next;
+          }
+        }
+      }
+      for (const root of roots) {
+        for (const video of yt?[yt.video]:root.querySelectorAll("video")) {
+          if (seen.has(video)) continue;
+          seen.add(video);
+          const area=inView(video);
+          if (!area) continue;
+          const player=yt || customAdapter(video);
+          if (!player && video.closest?.(".video-js,.plyr")) continue;
+          const tracks=[...video.textTracks].filter(isCaption);
+          // No transcript (even visible CC) is read from a different player.
+          const sample=player?.sample(true);
+          const usingDOM=!!sample?.nodes.length || (!!yt && !tracks.length);
+          if (!usingDOM && !tracks.length) continue;
+          if (!yt && player && !usingDOM &&
+              (!tracks.some(t=>t.mode==="showing") || sample.issue)) continue;
+          candidates.push({video,player,rendered:usingDOM?player:null,frames,area});
+        }
+        if (yt || !budget || frames.length>=3) continue;
+        for (const frame of root.querySelectorAll("iframe")) {
+          if (!budget) break;
+          if (inView(frame)<160*90) continue;
+          // contentDocument is null for cross-origin and opaque sandbox frames.
+          // Keep the document identity; a reused iframe is not the same film.
+          let child;
+          try { child=frame.contentDocument; } catch { continue; }
+          if (!child || !child.defaultView || child.defaultView.frameElement!==frame) continue;
+          budget--;
+          scan(child,[...frames,{frame,child}]);
+        }
+      }
+    }
+    scan(doc,[]);
+    return candidates.sort((a,b)=>Number(a.video.paused)-Number(b.video.paused)||b.area-a.area);
+  }
   function captionSource(doc,hostname) {
-    const yt=youtubeAdapter(doc,hostname);
-    const view=doc.defaultView;
-    // Prefer a playing video in the viewport. Never merge two players' CC.
-    const videos=yt?[yt.video]:[...doc.querySelectorAll("video")];
-    const candidates=[];
-    for (const video of videos) {
-      if (!visible(video) || (doc.fullscreenElement && doc.fullscreenElement!==video &&
-          !doc.fullscreenElement.contains(video))) continue;
-      const r=video.getBoundingClientRect();
-      const left=r.left??0,top=r.top??0;
-      const area=Math.max(0,Math.min(left+r.width,view?.innerWidth??Infinity)-Math.max(0,left))*
-        Math.max(0,Math.min(top+r.height,view?.innerHeight??Infinity)-Math.max(0,top));
-      if (!area) continue;
-      candidates.push({video,area});
+    return captionSources(doc,hostname)[0] || null;
+  }
+
+  function attached(frames) {
+    return frames.every(({frame,child})=>frame.isConnected && frame.contentDocument===child);
+  }
+
+  // Convert a point in the selected document to the toolbar document. A
+  // clipped or obscured iframe must never cause us to suppress native CC.
+  function project(frames,x,y,check=false) {
+    for (let i=frames.length-1;i>=0;i--) {
+      const {frame}=frames[i],box=frame.getBoundingClientRect();
+      if (!frame.offsetWidth || !frame.offsetHeight || !visible(frame)) return null;
+      x=box.left+(frame.clientLeft+x)*box.width/frame.offsetWidth;
+      y=box.top+(frame.clientTop+y)*box.height/frame.offsetHeight;
+      if (check && hit(frame.ownerDocument,x,y)!==frame) return null;
     }
-    candidates.sort((a,b)=>Number(a.video.paused)-Number(b.video.paused)||b.area-a.area);
-    for (const {video} of candidates) {
-      const player=yt || customAdapter(video);
-      if (!player && video.closest?.(".video-js,.plyr")) continue;
-      const tracks=[...video.textTracks].filter(isCaption);
-      const sample=player?.sample();
-      const usingDOM=!!sample?.text || (!!yt && !tracks.length);
-      if (!usingDOM && !tracks.length) continue;
-      // A player with an emulated caption UI may maintain hidden TextTracks
-      // for its own rendering. Those are not a request to enable CC.
-      if (!yt && player && !usingDOM &&
-          (!tracks.some(t=>t.mode==="showing") || sample.issue)) continue;
-      return {video,player,rendered:usingDOM?player:null};
-    }
-    return null;
+    return {x,y};
   }
 
   // Hide only the exact cue elements whose text was just painted by Koe.
@@ -287,7 +368,7 @@
     };
   }
   // Versioned global shared only within the extension's isolated world.
-  const api={languages,language,isCaption,trackLabel,chooseVideo,youtubeAdapter,captionSource,captionCover,visible,cueText,setHidden,setMode,createLocalTranslator,packNotice,packProgress};
+  const api={languages,language,isCaption,trackLabel,chooseVideo,youtubeAdapter,captionSource,captionSources,contains,hit,project,attached,deepElement,inView,captionCover,visible,cueText,setHidden,setMode,createLocalTranslator,packNotice,packProgress};
   globalThis.KoeNativeCore=Object.freeze(api);
   if (typeof module !== "undefined") module.exports=api;
 })();

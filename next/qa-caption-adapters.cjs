@@ -67,8 +67,18 @@ async function fixture(browser,kind="native") {
 
 async function start(page,adapter="native-texttrack"){
   const result=await page.evaluate(content);
-  assert.equal(result.adapter,adapter);
   assert.equal(result.ok,true);
+  if (adapter==="native-texttrack") {
+    assert.equal(result.adapter,adapter);
+  } else {
+    assert.equal(result.picking,true);
+    const label=await page.evaluate(()=>{
+      if ([qa.cue,qa.other].some(c=>getComputedStyle(c).opacity!=="1")) throw Error("premature takeover");
+      qa.panel.querySelector("#pick-0").click();
+      return qa.panel.querySelector("#source option").textContent;
+    });
+    assert.equal(label,adapter==="videojs-visible-cc"?"Video.js visible CC":"Plyr visible CC");
+  }
 }
 const modes=page=>page.evaluate(()=>[qa.en.mode,qa.ja.mode]);
 

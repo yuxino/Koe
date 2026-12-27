@@ -4,9 +4,82 @@
   const C=globalThis.KoeNativeCore;
   const zh=/^zh(?:-|$)/i.test(navigator.language);
   const t=(en,cn)=>zh?cn:en;
-  const choice=C.captionSource(document,location.hostname);
-  if (!choice) return {ok:false,reason:t("No visible video with accessible subtitles. Open the video page and turn on captions first.","没找到可读取的字幕。请在视频原网页打开字幕后重试。")};
-  const {video,player,rendered}=choice;
+  const topDoc=document;
+  const find=()=>C.captionSources(topDoc,location.hostname);
+  function activate() {
+    const choices=find();
+    if (!choices.length) return {ok:false,reason:t(
+      "Turn on CC first. If the player is embedded or inaccessible, try Koe on the video’s original page.",
+      "请先打开 CC。若播放器嵌在其他网页或无法读取，请到视频原站再打开 Koe。")};
+    return choices.length>1 ? pick(choices) : attach(choices[0],false);
+  }
+
+  // Never change a track to identify a player. Buttons stay attached to
+  // the same video across layout shifts, even if the play order changes.
+  function pick(choices) {
+    const host=topDoc.createElement("div"),root=host.attachShadow({mode:"closed"});
+    const style=topDoc.createElement("style");
+    style.textContent=":host{all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none}button{position:absolute;pointer-events:auto;background:#211b31;color:#fff;border:1px solid #ffffffa0;border-radius:12px;padding:9px 14px;font:600 14px/1.5 system-ui;cursor:pointer;box-shadow:0 2px 8px #19122440}button:focus-visible,button:hover{background:#64419e;outline:2px solid white}#dismiss{top:12px;right:12px}";
+    root.append(style);
+    const events=new AbortController();
+    let frame,lastLayout=-Infinity;
+    function stop() {
+      events.abort();cancelAnimationFrame(frame);host.remove();
+      if (globalThis.KoeNativeSession?.stop===stop) delete globalThis.KoeNativeSession;
+    }
+    function button(id,label,action) {
+      const el=topDoc.createElement("button");
+      el.setAttribute("id",id);el.textContent=label;
+      el.addEventListener("click",action);
+      root.append(el);
+      return el;
+    }
+    const entries=choices.map(({video,frames},i)=>{
+      const el=button("pick-"+i,t("Use video ","选视频 ")+(i+1),()=>{
+        if (events.signal.aborted) return;
+        stop();
+        const chosen=find().find(c=>c.video===video);
+        if (chosen) attach(chosen,true);
+      });
+      return {el,video,frames};
+    });
+    button("dismiss",t("Cancel","取消选择"),stop);
+    function layout() {
+      if (!host.isConnected) return stop();
+      frame=requestAnimationFrame(layout);
+      if (performance.now()-lastLayout<120) return;
+      lastLayout=performance.now();
+      let count=0;
+      for (const {video,frames,el} of entries) {
+        if (!C.attached(frames) || !C.inView(video)) {el.hidden=true;continue;}
+        const r=video.getBoundingClientRect();
+        // Avoid obscuring our own hit test. Never hide a focused button.
+        if (frames.length) el.style.pointerEvents="none";
+        const point=C.project(frames,r.left+r.width/2,r.top+r.height/2,true);
+        if (frames.length) el.style.pointerEvents="";
+        if (!point || point.x<0 || point.x>innerWidth || point.y<0 || point.y>innerHeight) {el.hidden=true;continue;}
+        el.style.left=point.x+"px";el.style.top=point.y+"px";el.style.transform="translate(-50%,-50%)";
+        el.hidden=false;count++;
+      }
+      if (!count) return stop();
+    }
+    topDoc.addEventListener("keydown",event=>{if(event.key==="Escape"&&!event.isComposing)stop();},{signal:events.signal});
+    window.addEventListener("pagehide",stop,{signal:events.signal});
+    (C.deepElement(topDoc,"fullscreenElement") || topDoc.documentElement).append(host);
+    globalThis.KoeNativeSession={stop,show(){return host.isConnected;}};
+    layout();
+    return {ok:host.isConnected,picking:true};
+  }
+
+  return activate();
+
+  function attach(choice,multiple) {
+  const {video,player,rendered,frames}=choice;
+  const startedPlaying=!video.paused;
+  const document=video.ownerDocument,view=document.defaultView;
+  const embedded=document!==topDoc;
+  const fullscreen=()=>C.deepElement(document,"fullscreenElement");
+  const inPip=()=>C.deepElement(document,"pictureInPictureElement")===video;
   const youtube=player?.kind==="youtube";
   function watchKey() {
     const query=new URLSearchParams(location.search);
@@ -16,12 +89,15 @@
   const initialWatch=watchKey();
   let initialMedia=video.currentSrc;
   const initialSrc=video.getAttribute?.("src");
+  const initialURL=video.src;
   const initialObject=video.srcObject;
   let emptied=false;
-  function sameMedia() {
-    return !emptied && watchKey()===initialWatch &&
-      (!initialMedia || video.currentSrc===initialMedia) &&
+  function sameResource() {
+    return (!initialMedia || video.currentSrc===initialMedia) &&
       video.getAttribute?.("src")===initialSrc && video.srcObject===initialObject;
+  }
+  function sameMedia() {
+    return !emptied && watchKey()===initialWatch && sameResource();
   }
   const cover=C.captionCover();
   const problems={
@@ -64,14 +140,33 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
 .mini #toggle::before{content:"";position:absolute;left:0;height:14px;width:1px;background:#ffffff38}
 .mini kbd{display:none}
 .mini button:hover,#toggle:hover,#minimize:hover{background:#453961}
+.panel[data-fit="compact"]{padding:0 12px 10px;overscroll-behavior:contain;scroll-padding-top:46px;scrollbar-width:thin}
+.panel[data-fit="compact"] .title{position:sticky;top:0;z-index:1;background:#1a1826;gap:6px;font-size:14px;min-height:44px;flex-wrap:wrap}
+.panel[data-fit="compact"] .title button{min-height:34px;padding:4px 7px}
+.panel[data-fit="compact"] div:has(>select){display:grid;grid-template-columns:30% minmax(0,1fr);gap:8px;align-items:center;margin-bottom:5px}
+.panel[data-fit="compact"] label{margin:0;overflow-wrap:anywhere}
+.panel[data-fit="compact"] select{min-width:0;min-height:36px}
+.panel[data-fit="compact"] .replace{min-height:36px}
+.panel[data-fit="compact"] #toggle,.panel[data-fit="compact"] .primary{margin-top:5px}
 .caption{display:flex;align-items:center;flex-direction:column;gap:4px;position:absolute;transform:translateY(-100%);text-align:center;pointer-events:none;padding:0 12px;box-sizing:border-box}
 .line{font-weight:650;font-size:clamp(16px,3vw,28px);line-height:1.3;color:#fff;white-space:pre-wrap;overflow-wrap:anywhere;max-width:96%;-webkit-text-stroke:.3px #222;text-shadow:0 1px 3px #000,0 0 7px #0009}
 .secondary{font-size:clamp(15px,2.5vw,24px);color:#fff1c5}
+@supports (font-size:1cqw){
+  .caption{container-type:inline-size}
+  .line{font-size:clamp(16px,3.45cqw,28px)}
+  .secondary{font-size:clamp(15px,3cqw,24px)}
+}
 [hidden]{display:none!important}
 `);
   const panel=add(root,"div",{class:"panel"});
+  // Keep controls outside a small embed. During child fullscreen they
+  // travel with the caption layer into the active document.
+  const outer=embedded?topDoc.createElement("div"):null;
+  const outerRoot=outer?.attachShadow({mode:"closed"});
+  if (outerRoot) outerRoot.append(root.querySelector("style").cloneNode(true));
   const title=add(panel,"div",{class:"title"});
   add(title,"strong",{},"Koe · "+t("Subtitles","字幕"));
+  const choose=multiple?add(title,"button",{id:"choose"},t("Switch","换视频")):null;
   const minimize=add(title,"button",{id:"minimize"},t("Hide","收起"));
   const close=add(title,"button",{class:"close","aria-label":t("Stop subtitles","停止字幕")},"×");
   const languages=Object.entries(C.languages);
@@ -100,6 +195,9 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   const replace=add(replacement,"input",{type:"checkbox",id:"replace-cc"});
   replace.checked=!rendered;
   add(replacement,"span",{},t("Show original captions in Koe","用 Koe 显示原字幕"));
+  const translationRow=add(panel,"label",{class:"replace"});
+  const translationOnly=add(translationRow,"input",{type:"checkbox",id:"translation-only"});
+  add(translationRow,"span",{},t("Translation only","只看译文"));
   const switchRow=add(panel,"div");
   const shortcut=/Mac/.test(navigator.platform)?"⌥ L":"Alt + L";
   const toggle=add(switchRow,"button",{id:"toggle","aria-keyshortcuts":"Alt+L"});
@@ -159,7 +257,11 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   }
   function updateToggle() {
     toggle.hidden=!isLocal && !selected(target);
-    toggleLabel.textContent=originalOnly?t("Show both","恢复双语"):t("Original only","只看原文");
+    translationRow.hidden=toggle.hidden;
+    replacement.hidden=translationOnly.checked && !originalOnly;
+    translationOnly.disabled=originalOnly;
+    toggleLabel.textContent=originalOnly?
+      (translationOnly.checked?t("Show translation","恢复译文"):t("Show both","恢复双语")):t("Original only","只看原文");
     toggle.title=toggleLabel.textContent+" · "+shortcut;
   }
   function fold(collapsed) {
@@ -184,7 +286,7 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   function shortcutKey(event) {
     if (toggle.hidden || event.code!=="KeyL" || !event.altKey || event.ctrlKey || event.shiftKey ||
         event.metaKey || event.defaultPrevented || event.repeat || event.isComposing || event.keyCode===229 ||
-        event.getModifierState?.("AltGraph") || root.activeElement?.matches("select") ||
+        event.getModifierState?.("AltGraph") || (root.activeElement || outerRoot?.activeElement)?.matches("select") ||
         event.composedPath().some(node=>node.isContentEditable ||
           node.matches?.("input,textarea,select,[contenteditable],[role=textbox],[role=searchbox],[role=combobox]"))) return;
     event.preventDefault();
@@ -193,12 +295,16 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   function resetTranslation() {
     clearSlow();
     generation++; isLocal=false; isPreparing=false; checking=false;
-    originalOnly=false; caption.style.paddingBottom=""; updateToggle();
+    originalOnly=false; translationOnly.checked=false; caption.style.paddingBottom=""; updateToggle();
     translator.dispose(); latestOriginal=""; latestTranslation=""; translationBusy=false; attemptedRevision=-1;
     translate.disabled=false; translate.textContent=startLabel;
   }
   function failure(error) {
-    if (replace.checked) {replace.checked=false;refresh();}
+    // Revert to the player if it has a visible default. With all native
+    // tracks initially off, keep displaying the user's selected original.
+    if (replace.checked && (rendered || tracks.some(track=>(held.get(track)?.before ?? track.mode)==="showing"))) {
+      replace.checked=false;refresh();
+    }
     status.textContent=errors[error.code] || errors.start;
     translate.disabled=["same","unavailable","unsupported","invalid"].includes(error.code);
     translate.hidden=translate.disabled;
@@ -235,27 +341,86 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   // Own only modes changed by this session. A manual CC change wins,
   // including when it occurs between a seek and the next animation frame.
   const held=new Map(),expectedModes=new Map();
+  // A video.load() or new video.src normally ends this session, but the browser
+  // retains <track> nodes and the modes we wrote to them. Remember the
+  // binding once when taking ownership, never by language or index.
+  function trackBinding(track) {
+    const node=Array.from(video.children || []).find(el=>el.localName==="track" && el.track===track);
+    if (node) return {node,src:node.src,kind:track.kind,language:track.language};
+    // addTextTrack has no HTML owner. Keep identities only, never cue
+    // text. A disabled track first exposes its cue list in hidden mode.
+    const cues=track.cues;
+    if (!initialMedia || !cues?.length) return null;
+    const source=initialSrc ? null : Array.from(video.children || []).find(el=>
+      el.localName==="source" && el.src===initialMedia);
+    if (!initialSrc && !source) return null;
+    return {cues:Array.from(cues),source};
+  }
+  function retained(track,binding,unchanged) {
+    if (!binding) return unchanged;
+    if (binding.cues) {
+      if (unchanged) return true;
+      // At emptied, currentSrc can still point at the previous movie.
+      // Also verify the requested URL and the live cue objects.
+      const {cues,source}=binding,live=track.cues;
+      return sameResource() && video.src===initialURL &&
+        (!source || (source.parentNode===video && source.src===initialMedia)) &&
+        live?.length===cues.length && cues.every((cue,i)=>cue===live[i]);
+    }
+    const {node,src,kind,language}=binding;
+    return node.parentNode===video && node.track===track && node.src===src &&
+      track.kind===kind && track.language===language;
+  }
   function changedByPlayer(){
     return !rendered && tracks.some(track=>expectedModes.has(track) && expectedModes.get(track)!==track.mode);
+  }
+  // PiP shows the native original, so it is no longer in held. Keep a
+  // separate identity check for both selected tracks until the user returns.
+  let pipPair=null;
+  function rememberPair() {
+    if (player || !initialMedia || initialObject || !selected(target)) return null;
+    const sourceNode=initialSrc ? null : Array.from(video.children || []).find(el=>
+      el.localName==="source" && el.src===initialMedia);
+    if (!initialSrc && !sourceNode) return null;
+    const pair=[source,target].map(field=>{
+      const track=selected(field);
+      return {field,track,binding:trackBinding(track)};
+    });
+    return {sourceNode,pair,reloaded:false};
+  }
+  function samePair() {
+    if (!pipPair || !sameMedia() || video.src!==initialURL || changedByPlayer()) return false;
+    const {sourceNode,pair}=pipPair;
+    if (sourceNode && (sourceNode.parentNode!==video || sourceNode.src!==initialMedia)) return false;
+    const live=[...video.textTracks].filter(C.isCaption);
+    return !live.some(t=>t.mode==="showing" && expectedModes.get(t)!=="showing") &&
+      pair.every(({field,track,binding})=>selected(field)===track && live.includes(track) &&
+        binding && retained(track,binding,false));
+  }
+  function endReload() {
+    emptied=true;stop();
   }
   function restoreTracks(){
     // A site may only turn off *showing* tracks before selecting another.
     // Our old original is hidden, so comparing that track alone would bring
     // two languages back. Snapshot the entire selection before any writes.
-    if (sameMedia() && held.size) {
+    if (held.size && video.ownerDocument===document) {
+      const unchanged=sameMedia();
       const live=new Set([...video.textTracks].filter(C.isCaption));
       const changedSelection=[...live].some(track=>{
         if (track.mode==="showing") return expectedModes.get(track)!=="showing";
-        return track.mode==="disabled" && initialTracks.has(track) &&
-          held.get(track)?.before==="showing";
+        return track.mode==="disabled" &&
+          ((initialTracks.has(track) && held.get(track)?.before==="showing") ||
+            expectedModes.get(track)==="showing");
       });
       // An asynchronously added default can be hidden while Koe is active.
       // If the site leaves that choice intact, restore it without reviving
       // the previous default. A later explicit CC choice still takes priority.
       const newDefault=[...live].some(track=>!initialTracks.has(track) &&
         held.get(track)?.before==="showing" && held.get(track).after===track.mode);
-      for (const [track,{before,after}] of held) {
+      for (const [track,{before,after,binding}] of held) {
         if (!live.has(track) || track.mode!==after) continue;
+        if (!retained(track,binding,unchanged)) continue;
         if (before==="showing" && (changedSelection || (newDefault && initialTracks.has(track)))) continue;
         track.mode=before;
       }
@@ -266,24 +431,28 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     if (rendered) return;
     if (!sameMedia() || changedByPlayer()) {stop();return;}
     const first=selected(source),secondTrack=selected(target);
-    const pip=document.pictureInPictureElement===video;
+    const pip=inPip();
+    const nativeTranslation=nativeOnly && !pip && !originalOnly && translationOnly.checked;
+    const hasTranslation=nativeTranslation && !!C.cueText(secondTrack);
     const paused=!nativeOnly && suspended();
     const hasDefault=tracks.some(track=>(held.get(track)?.before ?? track.mode)==="showing");
     for (const track of tracks) {
       const before=held.get(track)?.before ?? track.mode;
       let next=before;
       if (nativeOnly) {
-        if (track===first || (!pip && !originalOnly && track===secondTrack)) next="showing";
-        else if (track===secondTrack || before==="showing") next="hidden";
+        if (track===first) next=hasTranslation?"hidden":"showing";
+        else if (track===secondTrack) next=!pip && !originalOnly && (!nativeTranslation || hasTranslation)?"showing":"hidden";
+        else if (before==="showing") next="hidden";
       } else if (!paused) {
         if (painted && (track===first || track===secondTrack || before==="showing")) next="hidden";
-        else if (track===first && !hasDefault && hasCue && replace.checked) next="showing";
+        else if (track===first && !hasDefault && hasCue && (replace.checked || translationOnly.checked)) next="showing";
         // A disabled track must be enabled to obtain its first active cue.
         else if ((track===first || track===secondTrack) && before==="disabled") next="hidden";
       }
       if (track.mode!==next) track.mode=next;
       if (before===next) held.delete(track);
-      else held.set(track,{before,after:next});
+      else if (held.has(track)) held.get(track).after=next;
+      else held.set(track,{before,after:next,binding:trackBinding(track)});
       expectedModes.set(track,next);
     }
   }
@@ -298,16 +467,16 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   }
   function stillWatching() {
     initialMedia ||= video.currentSrc;
-    if (active && (!video.isConnected || host.isConnected===false || !sameMedia() ||
+    if (active && (!video.isConnected || video.ownerDocument!==document || !C.attached(frames) ||
+        host.isConnected===false || (outerRoot && panel.parentNode===outerRoot && !outer.isConnected) || !sameMedia() ||
         player?.root.contains?.(video)===false ||
         (player && !youtube && player.root.querySelectorAll("video").length!==1) ||
         changedByPlayer())) stop();
     return active;
   }
   function suspended() {
-    return document.hidden || video.seeking || !!player?.problem() ||
-      (document.fullscreenElement && !document.fullscreenElement.contains(video)) ||
-      !C.visible(video);
+    return topDoc.hidden || document.hidden || video.seeking || !!player?.problem() ||
+      frames.some(({frame})=>!C.inView(frame)) || !C.inView(video);
   }
   // YouTube may keep the previous CC nodes through seeked and the first
   // visible frame. A different line can be used immediately. If a seek
@@ -335,25 +504,30 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   }
   // Refuse takeover when even a real text line would be hidden, clipped
   // out of the video, or under our controls. Keep translation above site CC.
-  function canPaint() {
-    if (caption.hidden || original.hidden || !C.visible(original)) return false;
-    const r=original.getBoundingClientRect(),v=video.getBoundingClientRect();
+  function canPaint(line) {
+    if (caption.hidden || line.hidden || !C.visible(line)) return false;
+    const r=line.getBoundingClientRect(),v=video.getBoundingClientRect();
     const x=r.left+r.width/2,y=r.top+r.height/2;
-    if (x<0 || y<0 || x>=window.innerWidth || y>=innerHeight ||
+    if (r.left<0 || r.top<0 || r.right>view.innerWidth || r.bottom>view.innerHeight ||
         r.top<v.top-1 || r.bottom>v.bottom+1 || x<v.left || x>v.left+v.width) return false;
+    const point=C.project(frames,x,y,true);
+    if (!point) return false;
     const control=panel.hidden?mini:panel;
     if (control.getClientRects?.().length) {
       const box=control.getBoundingClientRect();
-      if (r.left<box.right && r.right>box.left && r.top<box.bottom && r.bottom>box.top) return false;
+      const bounds=control.ownerDocument===document?r:{
+        left:point.x-r.width/2,right:point.x+r.width/2,top:point.y-r.height/2,bottom:point.y+r.height/2};
+      if (bounds.left<box.right && bounds.right>box.left && bounds.top<box.bottom && bounds.bottom>box.top) return false;
     }
     if (!document.elementFromPoint) return true;
-    const hit=document.elementFromPoint(x,y);
+    const hit=C.hit(document,x,y);
     return hit===video || !!(hit && player?.root.contains?.(hit));
   }
   function paint(current,sample) {
-    const requested=!!current && replace.checked;
-    show(original,requested?current:"");
-    let painted=requested && canPaint();
+    const only=translationOnly.checked && !originalOnly;
+    const requested=!!current && (only?!second.hidden:replace.checked);
+    show(original,requested && !only?current:"");
+    let painted=requested && canPaint(only?second:original);
     if (painted && rendered) painted=cover.cover(sample.nodes);
     if (!painted) {
       show(original,"");
@@ -366,7 +540,11 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
       t("The player is showing the original captions.","当前由播放器显示原字幕。"):""));
   }
   function tick() {
-    if (!stillWatching() || nativeOnly) return;
+    if (!stillWatching()) return;
+    if (nativeOnly) {
+      if (translationOnly.checked && selected(target)) applyModes();
+      return;
+    }
     // Cancel before sampling. A caption hidden by the site must not be
     // mistaken for our own effect. Read, lay out and cover in the same turn.
     cover.release();
@@ -429,25 +607,62 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     const bounds=video.getBoundingClientRect();
     const bottom=bounds.bottom-Math.max(54,bounds.height*.12);
     const top=baseTop=Math.max(bounds.top+48,bottom);
-    // A narrow window often has space below the video but none beside it.
-    const below=window.innerWidth<=600 && bounds.bottom>0 && innerHeight-bounds.bottom>=350;
-    const panelTop=below?bounds.bottom+12:16;
-    const nextPosition=[bounds.left,bounds.width,top,panelTop].join(",");
+    // Use the free space around the selected movie. The compact panel
+    // scrolls independently and keeps the focused control in the same DOM.
+    const panelView=panel.ownerDocument.defaultView;
+    const viewport=panelView.visualViewport;
+    const width=panelView.document?.documentElement?.clientWidth || panelView.innerWidth;
+    const w=viewport?.width || width,h=viewport?.height || panelView.innerHeight;
+    const left=viewport?.offsetLeft || 0,y=viewport?.offsetTop || 0;
+    const right=Math.max(0,width-w-left)+12;
+    const map=(x,y)=>panel.ownerDocument===document ? {x,y} : C.project(frames,x,y);
+    const start=map(bounds.left,bounds.top),end=map(bounds.left+bounds.width,bounds.bottom);
+    let panelTop=y+16,maxHeight=h-32;
+    if (start && end && end.x>left+w-334 && end.y>y && start.y<y+h) {
+      const above=start.y-y-18,below=h+y-end.y-18;
+      if (Math.max(above,below)>=136) {
+        panelTop=below>above?end.y+8:y+10;
+        maxHeight=Math.max(above,below);
+      } else {
+        // A tall movie can occupy the entire viewport. Keep the bottom
+        // caption area free where possible; canPaint still verifies it.
+        panelTop=y+8;
+        maxHeight=Math.min(h-16,Math.max(112,(map(bounds.left,top)?.y??(y+h))-y-104));
+      }
+    }
+    const nextPosition=[bounds.left,bounds.width,top,panelTop,maxHeight,right,w,y].join(",");
     if (nextPosition!==lastPosition) {
       lastPosition=nextPosition;
       panel.style.top=panelTop+"px";
-      panel.style.maxHeight="calc(100vh - "+(panelTop+16)+"px)";
+      panel.style.right=mini.style.right=right+"px";
+      mini.style.top=y+12+"px";
+      panel.style.width=Math.min(310,w-24)+"px";
+      panel.style.maxHeight=maxHeight+"px";
+      panel.setAttribute("data-fit",maxHeight<420?"compact":"normal");
       caption.style.left=bounds.left+"px";caption.style.width=bounds.width+"px";caption.style.top=top+"px";
     }
-    caption.hidden=!bounds.width||!bounds.height||bounds.bottom<=0||bounds.top>=innerHeight;
+    caption.hidden=!bounds.width||!bounds.height||bounds.bottom<=0||bounds.top>=view.innerHeight;
     tick();
   }
   function mount() {
     cover.release();
-    const full=document.fullscreenElement;
-    const pip=document.pictureInPictureElement===video;
-    const container=full&&full!==video&&full.contains(video)?full:document.documentElement;
+    const full=fullscreen();
+    const pip=inPip();
+    if (pipPair?.reloaded && !samePair()) return endReload();
+    if (!pip) pipPair=null;
+    const container=full&&full!==video&&C.contains(full,video)?full.shadowRoot||full:document.documentElement;
     if (host.parentNode!==container) container.append(host);
+    if (outerRoot) {
+      const parentFull=C.deepElement(topDoc,"fullscreenElement");
+      const outside=!full && !frames.some(({frame})=>C.deepElement(frame.ownerDocument,"fullscreenElement")===frame);
+      if (outside) {
+        const holder=parentFull?.shadowRoot || parentFull || topDoc.documentElement;
+        if (outer.parentNode!==holder) holder.append(outer);
+      }
+      const controls=outside?outerRoot:root;
+      if (panel.parentNode!==controls) controls.append(panel,mini);
+      if (!outside) outer.remove();
+    }
     // A fullscreen <video> can cover even an open top-layer popover in Ego.
     // Delegate selected native tracks to the player until normal view returns.
     nativeOnly=pip||full===video;
@@ -455,15 +670,23 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     caption.hidden=nativeOnly;
     show(notice,pip?t("In PiP, the browser may hide captions. Return here for both lines.","画中画可能不显示字幕。回到本页可继续看双语字幕。"):"");
     if (nativeOnly) applyModes(); else refresh();
+    if (active && pip && !pipPair) pipPair=rememberPair();
   }
   function stop() {
     if (!active) return;
     active=false; cover.release(); revision++; resetTranslation(); cancelAnimationFrame(frame);
     cleanup.splice(0).forEach(fn=>fn()); restoreTracks();
-    host.remove();
+    host.remove();outer?.remove();
     if (globalThis.KoeNativeSession?.stop===stop) delete globalThis.KoeNativeSession;
   }
-  listen(replace,"change",refresh);
+  listen(replace,"change",()=>{
+    translationOnly.checked=false;updateToggle();refresh();
+  });
+  listen(translationOnly,"change",()=>{
+    updateToggle();
+    if (nativeOnly) applyModes(); else refresh();
+  });
+  if (choose) listen(choose,"click",()=>{stop();activate();});
   listen(video.textTracks,"change",()=>{if (changedByPlayer()) stop();});
   if (player && typeof MutationObserver==="function") {
     // Observe only the selected player. Cue replacement, CC toggles and
@@ -486,9 +709,15 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   listen(close,"click",stop);
   listen(toggle,"click",switchCaptions);
   listen(document,"keydown",shortcutKey);
+  if (embedded) listen(topDoc,"keydown",shortcutKey);
   listen(minimize,"click",e=>{fold(true);if (e.detail===0) reopen.focus({preventScroll:true});});
   listen(reopen,"click",e=>{fold(false);if (e.detail===0) minimize.focus({preventScroll:true});});
   listen(document,"fullscreenchange",mount);
+  for (const {frame,child} of frames) {
+    listen(frame.ownerDocument,"fullscreenchange",mount);
+    listen(child.defaultView,"pagehide",stop);
+    listen(frame,"load",()=>{if (!C.attached(frames)) stop();});
+  }
   // Animation frames can stall while the window is covered. Re-read the
   // current line and its position before painting the returning tab.
   let hiddenAt=null;
@@ -510,11 +739,21 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   listen(video,"leavepictureinpicture",mount);
   listen(video,"seeking",()=>{waitForNewCC();tick();});
   listen(video,"seeked",tick);
-  listen(video,"emptied",()=>{emptied=true;stop();});
+  listen(video,"emptied",()=>{
+    if (!inPip() || !samePair()) return endReload();
+    pipPair.reloaded=true;
+    revision++;
+    latestOriginal=latestTranslation="";
+  });
+  listen(video,"loadedmetadata",()=>{
+    if (pipPair?.reloaded && !samePair()) endReload();
+  });
+  listen(video,"error",()=>{if (pipPair?.reloaded) endReload();});
   for (const track of tracks) listen(track,"cuechange",tick);
   listen(video.textTracks,"removetrack",event=>{if (tracks.includes(event.track)) stop();});
   listen(video.textTracks,"addtrack",({track})=>{
     if (!C.isCaption(track) || tracks.includes(track)) return;
+    if (pipPair?.reloaded && track.mode==="showing") return endReload();
     if (rendered) {
       status.textContent=t("Captions changed. Reopen Koe to refresh the list.","字幕轨有变化，重新打开 Koe 可刷新列表。");
       return;
@@ -569,10 +808,13 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     if (!stillWatching()) return false;
     if (rendered && [...video.textTracks].some(track=>C.isCaption(track) && !initialTracks.has(track))) return false;
     cover.release();
-    const candidate=C.captionSource(document,location.hostname);
-    if (candidate && candidate.video!==video) {stop();return false;}
+    // Opening settings cannot silently move the session to a second movie.
+    const available=find();
+    if (available.some(candidate=>candidate.video!==video) &&
+        (!multiple || (startedPlaying && video.paused && !available[0].video.paused))) {stop();return false;}
     fold(false);return true;
   }};
   mount();applyTracks();position();
   return {ok:true,tracks:tracks.length,adapter:rendered?rendered.kind+"-visible-cc":"native-texttrack"};
+  }
 })();

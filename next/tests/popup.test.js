@@ -30,7 +30,8 @@ function popup({tabs = [{id: 42}], run = () => {}, language = "en-US", info} = {
       assert.equal(options.currentWindow, true);
       return tabs;
     }},
-    scripting: {executeScript: async options => [{result: options.func?.toString().includes("document.documentElement.lang") ? info : await run(options)}]}
+    scripting: {executeScript: async options => [{result: options.func?.toString().includes("document.documentElement.lang")
+      ? (typeof info==="function" ? await info(options) : info) : await run(options)}]}
   };
   const saved = new Map();
   document.querySelector("#scope").value = "article";
@@ -41,6 +42,46 @@ function popup({tabs = [{id: 42}], run = () => {}, language = "en-US", info} = {
 
   return {elements, saved, start: elements["#start"], stop: elements["#stop"], status: elements["#status"], lang: document.documentElement.lang};
 }
+
+test("opening the toolbar recognizes embedded players without reading their captions or starting Koe", async () => {
+  const box=(width=360,height=180,top=0)=>({
+    clientWidth:width,clientHeight:height,
+    getBoundingClientRect:()=>({width,height,left:0,right:width,top,bottom:top+height}),
+    checkVisibility:()=>true,
+    get textTracks(){assert.fail("unexpected track access");},
+    get innerText(){assert.fail("unexpected page text access");}
+  });
+  const doc=(videos=[],hit=null)=>({
+    documentElement:{lang:"en"},defaultView:{innerWidth:390,innerHeight:640},
+    querySelectorAll:selector=>{assert.equal(selector,"video");return videos;},
+    elementFromPoint:()=>hit
+  });
+  const frame=child=>Object.assign(box(),{localName:"iframe",contentDocument:child});
+  const open=child=>({shadowRoot:child});
+  const inspect=async(document,selected=false,page=null,manual=false)=>{
+    let calls=0;
+    const {elements}=popup({info:({func,target})=>{
+      calls++;
+      assert.deepEqual({...target},{tabId:42});
+      return vm.runInNewContext("("+func+")()",{document,getSelection:()=>({isCollapsed:!selected}),KoePage:{state:()=>page}});
+    },run:()=>{calls++;}});
+    if (manual) elements["#web"].click();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(calls,1);
+    return elements["#video"]["aria-pressed"]==="true";
+  };
+  const player=doc([box()]);
+  assert.equal(await inspect(player),true);
+  assert.equal(await inspect(doc([],frame(player))),true);
+  assert.equal(await inspect(doc([],open(player))),true);
+  assert.equal(await inspect(doc([],open(doc([],frame(player))))),true);
+  assert.equal(await inspect(doc([box(160,90)],frame(null))),false);
+  assert.equal(await inspect(doc([box(360,180,680)],open(doc([box(150,90)])))),false);
+  assert.equal(await inspect(doc([],Object.assign(frame(player),{checkVisibility:()=>false}))),false);
+  assert.equal(await inspect(doc([],frame(player)),true),false);
+  assert.equal(await inspect(player,false,{scope:"article",mode:"dual",from:"en",to:"zh"}),false);
+  assert.equal(await inspect(player,false,null,true),false);
+});
 
 test("open targets just the active tab and blocks stop until injection completes", async () => {
   const files = [];

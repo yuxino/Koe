@@ -81,18 +81,54 @@ async function run(target, func, args = []) {
   return (await chrome.scripting.executeScript({target,func,args}))[0]?.result;
 }
 
-// Read only metadata when the popup opens. No page text crosses into the popup.
+// Serialized into the active tab. Check geometry only, never captions or text.
+function inspectTab() {
+  const page=globalThis.KoePage?.state(), captions=Boolean(globalThis.KoeNativeSession);
+  const selection=getSelection()?.isCollapsed===false;
+  let frames=12;
+  function hasPlayer(doc,depth=0) {
+    if (!doc?.defaultView) return false;
+    const {innerWidth:w,innerHeight:h}=doc.defaultView;
+    if (w<300 || h<150) return false;
+    function large(node) {
+      const r=node.getBoundingClientRect();
+      return Math.min(r.right,w)-Math.max(r.left,0)>=300 && Math.min(r.bottom,h)-Math.max(r.top,0)>=150 &&
+        node.checkVisibility?.({opacityProperty:true,visibilityProperty:true})!==false;
+    }
+    if ([...doc.querySelectorAll("video")].some(large)) return true;
+    // Follow only hit-tested hosts, with the same bounds as caption discovery.
+    const seen=new Set(), cols=Math.min(12,Math.ceil(w/150)), rows=Math.min(9,Math.ceil(h/96));
+    for (let i=0;i<cols;i++) for (let j=0;j<rows;j++) {
+      const x=(i+.5)*w/cols,y=(j+.5)*h/rows;
+      let node=doc.elementFromPoint(x,y);
+      for (let n=0;node?.shadowRoot && n<6;n++) {
+        const root=node.shadowRoot;
+        if (!seen.has(root) && [...root.querySelectorAll("video")].some(large)) return true;
+        seen.add(root);
+        const next=root.elementFromPoint?.(x,y);
+        if (next===node) break;
+        node=next;
+      }
+      if (node?.localName!=="iframe" || depth>=3 || !frames || seen.has(node)) continue;
+      seen.add(node);
+      if (!large(node)) continue;
+      const child=node.contentDocument; // null for cross-origin or opaque frames
+      if (child) {
+        frames--;
+        if (hasPlayer(child,depth+1)) return true;
+      }
+    }
+    return false;
+  }
+  return {lang:document.documentElement.lang, selection, lookup:Boolean(globalThis.KoeLookup?.active),
+    page, captions, video:!selection && !page && !captions && hasPlayer(document)};
+}
+
 async function inspect() {
   try {
     const target = await activeTab();
     if (!target) return;
-    const info = await run(target, () => ({
-      lang:document.documentElement.lang,
-      selection:getSelection()?.isCollapsed === false,
-      lookup:Boolean(globalThis.KoeLookup?.active),
-      video:[...document.querySelectorAll("video")].some(v => v.clientWidth >= 300 && v.clientHeight >= 150),
-      page:globalThis.KoePage?.state(), captions:Boolean(globalThis.KoeNativeSession)
-    }));
+    const info = await run(target, inspectTab);
     if (!info || interacted) return;
     current = info.page;
     captions = info.captions;
@@ -201,6 +237,7 @@ start.addEventListener("click", () => onTab(t("Looking for captions…","正在�
   if (frame?.result?.ok) {
     captions = true;
     window.close();
+    if (frame.result.picking) return t("Choose a video on the page.","请在网页上选择一个视频。");
     return t("Koe is open. Choose languages in the video panel.","Koe 已打开，请在视频面板中选择语言。");
   }
   return frame?.result?.reason || t("Turn on captions in the player and try again.","请在播放器里开启字幕再试。");

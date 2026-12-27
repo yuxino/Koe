@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src blob:; frame-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Koe · 嵌入字幕试映</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6fa;color:#251e36;font:15px/1.65 system-ui,sans-serif}main{max-width:1180px;padding:32px 28px;margin:auto}header,nav,.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header b{font-size:24px;letter-spacing:-1px}header span{color:#625575;font-size:13px}
+h1{font-size:clamp(24px,3vw,38px);margin:20px 0 10px;letter-spacing:-.04em}nav{margin-bottom:18px}button,select{font:inherit;border:1px solid #ddd8e5;border-radius:10px;cursor:pointer;padding:7px 12px;color:inherit;background:white}button:hover{border-color:#674195}button:focus-visible,select:focus-visible{outline:3px solid #8058b0;outline-offset:3px}
+#open{background:#69419c;border-color:#69419c;color:white;font-weight:650}button[aria-pressed=true]{color:#633a97;background:#eee6f8;border-color:#ad91d1}
+#layout{display:grid;grid-template-columns:minmax(0,760px) 230px;gap:28px}#stage{display:grid;gap:12px}#stage.pair{grid-template-columns:1fr 1fr}#stage>:is(video,iframe,garden-player){display:block;width:100%;aspect-ratio:16/9;overflow:hidden;border:0;border-radius:12px;background:#1a1620}#stage:fullscreen{background:#111;align-content:center}#stage:fullscreen>:is(video,iframe,garden-player){max-height:100vh}#stage video,aside video{width:100%;display:block;border-radius:10px}.actions{margin:16px 0 8px}p,aside{color:#665d72;font-size:14px}aside video{max-width:160px;margin:8px 0}aside strong{color:#292039}#feedback{color:#593887;margin-top:8px}small{font-size:12px} @media(max-width:850px){#layout{display:block}main{padding:16px}#stage.pair{grid-template-columns:1fr}aside{margin-top:22px}button,select{font-size:14px}}
+#layout aside{max-width:184px}
+</style>
+<main>
+<header><img alt="" src="data:image/png;base64,{{extension/icons/icon-128.png}}" width="38" height="38"><b>koe</b><span>字幕试映 · 本地测试</span></header>
+<h1>同一段短片，换个播放器</h1>
+<nav id="tabs"><button data-type="frame">嵌入网页</button><button data-type="shadow">开放组件</button><button data-type="pair">两个视频</button><button data-type="closed">封闭组件</button></nav>
+<div id="layout"><section><div id="stage"></div>
+<div class="actions"><button id="open">打开 Koe 字幕</button><button id="seek">跳到 2.6 秒</button><button id="full">播放器全屏</button><button id="off">停止 Koe</button></div>
+<div id="feedback" role="status"></div>
+<p>短片有中英两条字幕。打开 Koe，把「第二条字幕」设为简体中文，再试试「只看译文」。这两步都能离线用。单独开启本地翻译时，浏览器可能需要下载语言包。</p>
+</section>
+<aside><strong>播放器自己的字幕</strong><p>在这里换轨或关闭字幕，检查停止 Koe 后播放器的选择。</p>
+<select id="native" aria-label="播放器字幕"><option value="0">英文</option><option value="1">简体中文</option><option value="-1">关闭</option></select>
+<p><strong>旁边的无字幕视频</strong></p><video id="thumb" muted playsinline controls></video><small>此缩略视频不含字幕，无需接管。</small></aside></div>
+</main>
+<script>
+{{extension/core.js}}
+</script>
+<script>
+function openKoe(){const result=
+{{extension/content.js}}
+return result;}
+const blob=(s,type)=>URL.createObjectURL(new Blob([Uint8Array.from(atob(s),v=>v.charCodeAt(0))],{type}));
+const movie=blob('{{fixture/fixture.mp4}}','video/mp4'),cues=[blob('{{fixture/en.vtt}}','text/vtt'),blob('{{fixture/zh.vtt}}','text/vtt')];
+const stage=document.querySelector('#stage'),statusNode=document.querySelector('#feedback'),nativeMenu=document.querySelector('#native');
+document.querySelector('#thumb').src=movie;
+let films=[],version=0;
+function clip(parent){
+ const doc=parent.ownerDocument, v=doc.createElement('video'); v.controls=v.playsInline=v.muted=true;
+ v.style.cssText='width:100%;height:100%;display:block;object-fit:contain';v.preload='auto';
+ for(let i=0;i<2;i++){
+ const tr=doc.createElement('track');tr.kind='subtitles';tr.label=['English','简体中文'][i];tr.srclang=['en','zh'][i];tr.default=i===0;tr.src=cues[i];v.append(tr);
+ }
+ v.addEventListener('loadedmetadata',()=>{if(v.paused&&!v.currentTime)v.currentTime=0.72;},{once:true});
+ parent.append(v);v.src=movie;films.push(v);
+}
+function stopKoe(){globalThis.KoeNativeSession?.stop();statusNode.textContent='';}
+function loadPlayer(type){
+ const current=++version;
+ stopKoe();for(const v of films)v.pause();films=[];stage.replaceChildren();stage.className=type==='pair'?'pair':'';
+ nativeMenu.value='0';nativeMenu.disabled=type==='pair';
+ for(const b of document.querySelectorAll('[data-type]')) b.setAttribute('aria-pressed',String(b.dataset.type===type));
+ if(type==='frame'){
+ const frame=document.createElement('iframe');frame.title='花园短片';frame.allowFullscreen=true;
+ frame.addEventListener('load',()=>{if(version===current)clip(frame.contentDocument.body);},{once:true});
+ frame.srcdoc='<!doctype html><style>html,body{height:100%;margin:0;background:#171320}</style><body></body>';stage.append(frame);
+ }else if(type==='pair'){clip(stage);clip(stage);}
+ else {const holder=document.createElement('garden-player');stage.append(holder);clip(holder.attachShadow({mode:type==='closed'?'closed':'open'}));}
+}
+document.querySelector('#tabs').onclick=e=>{if(e.target.dataset.type)loadPlayer(e.target.dataset.type);};
+document.querySelector('#open').onclick=()=>{const r=globalThis.KoeNativeSession?.show()?{ok:true}:openKoe();statusNode.textContent=r.ok?'':r.reason;};
+document.querySelector('#seek').onclick=()=>{for(const v of films)v.currentTime=2.6;};
+document.querySelector('#off').onclick=stopKoe;
+document.querySelector('#full').onclick=async()=>{try{await stage.requestFullscreen();}catch{statusNode.textContent='此窗口暂时无法进入全屏。';}};
+nativeMenu.onchange=()=>{const v=films[0];if(v)Array.from(v.textTracks).forEach((t,i)=>t.mode=i===Number(nativeMenu.value)?'showing':'disabled');};
+loadPlayer('frame');
+</script></html>

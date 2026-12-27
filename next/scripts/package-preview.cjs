@@ -26,7 +26,8 @@ const files = [
   'popup.html', 'popup.css', 'popup.js', 'azure.js', 'azure-popup.js',
   'icons/icon-16.png', 'icons/icon-32.png', 'icons/icon-48.png', 'icons/icon-128.png'
 ];
-const filename = 'Koe-Beta-' + manifest.version + '.zip';
+const review = process.argv.includes('--caption-review');
+const filename = review ? 'Koe-CC-Review.zip' : 'Koe-Beta-' + manifest.version + '.zip';
 fs.mkdirSync(dist, {recursive: true});
 const stage = fs.mkdtempSync(path.join(dist, '.build-'));
 try {
@@ -37,7 +38,11 @@ try {
     const output = path.join(stage, name);
     const stat = fs.lstatSync(input);
     assert.ok(stat.isFile() && stat.size > 0, 'Invalid extension file: ' + name);
-    fs.copyFileSync(input, output);
+    if (review && name==='manifest.json') {
+      const label='Koe · Caption Review';
+      fs.writeFileSync(output, JSON.stringify({...manifest, name:label, version_name:'Unreleased · bacfb92',
+        action:{...manifest.action, default_title:label}},null,2)+'\n');
+    } else fs.copyFileSync(input, output);
     fs.chmodSync(output, 0o644);
     fs.utimesSync(output, 946684800, 946684800); // 2000-01-01 UTC
   }

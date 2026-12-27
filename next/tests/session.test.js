@@ -43,13 +43,13 @@ async function session({configure, observeSetup, nativeTracks} = {}) {
     querySelectorAll: selector => selector === ".ytp-caption-segment" ? [cue] : []
   };
   const document = Object.assign(new EventTarget(), {
-    documentElement: new Element(), createElement: () => new Element(),
+    documentElement: new Element(), createElement: () => Object.assign(new Element(),{ownerDocument:document}),
     querySelector: selector => selector === "#movie_player" ? player : null
   });
   const win = new EventTarget();
   let now = 200, frame;
   const page = {
-    setTimeout, clearTimeout, document, navigator: {language: "en"}, innerHeight: 800, AbortController, URL, URLSearchParams,
+    setTimeout, clearTimeout, document, navigator: {language: "en"}, innerHeight: 800, innerWidth:1280, AbortController, URL, URLSearchParams,
     location: new URL("https://www.youtube.com/watch?v=abcdefghijk"),
     addEventListener: win.addEventListener.bind(win), removeEventListener: win.removeEventListener.bind(win),
     getComputedStyle: () => ({visibility: "visible"}),
@@ -65,6 +65,7 @@ async function session({configure, observeSetup, nativeTracks} = {}) {
   configure?.(page);
   page.window = document.defaultView = page;
   cue.ownerDocument = document;
+  video.ownerDocument = document;
   if (nativeTracks) {
     page.location = new URL("https://example.test/watch");
     document.querySelectorAll = selector => selector === "video" ? [video] : [];

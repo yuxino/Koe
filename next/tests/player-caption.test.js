@@ -223,11 +223,15 @@ test("an unavailable or partly protected surface cannot leave any line hidden",(
 test("only the active player's visible text is eligible",()=>{
   const s=setup("videojs",[],(main,player)=>{
     main.video.paused=true;
+    Object.defineProperty(main.root.nodes[0],"innerText",{get(){assert.fail("unselected transcript read");}});
     const active=player("plyr",[]);
     active.root.nodes[0].textContent="Active";
     active.root.nodes.push(Object.assign(active.cue("Private"),{invisible:true}));
   });
-  assert.equal(s.result.adapter,"plyr-visible-cc");
+  assert.equal(s.result.picking,true);
+  assert.ok(s.roots.every(p=>p.root.nodes.every(c=>!c.covered)));
+  s.controls["pick-0"].dispatchEvent(new Event("click"));
+  assert.equal(s.controls.source.options[0].textContent,"Plyr visible CC");
   s.replace();
   assert.equal(s.controls.original.textContent,"Active");
   assert.equal(!!s.root.nodes[0].covered,false);
@@ -271,6 +275,22 @@ test("a manual native CC off survives full screen, stop and late callbacks",()=>
   assert.equal(s.page.KoeNativeSession,undefined);
 });
 
+test("the open settings panel fits above or below a narrow video without folding or changing the selection",()=>{
+  const s=setup("native",[track(),track("zh","disabled","你好")]);
+  const panel=s.controls.panel;
+  s.page.innerWidth=390;s.page.innerHeight=640;
+  let top=231;
+  s.video.getBoundingClientRect=()=>({top,left:16,width:343,height:193,bottom:top+193});
+  s.change("target","1");s.poll();
+  assert.equal(panel["data-fit"],"compact");
+  assert.ok(parseFloat(panel.style.top)+parseFloat(panel.style.maxHeight)<top);
+  top=85;s.poll();
+  assert.ok(parseFloat(panel.style.top)>top+193);
+  assert.equal(panel.hidden,false);
+  assert.equal(s.controls.target.value,"1");
+  s.stop();
+});
+
 test("a panel behind another layer or replaced by the page cannot suppress CC",()=>{
   const s=setup("videojs");
   const node=s.root.nodes[0];
@@ -292,8 +312,20 @@ test("a panel behind another layer or replaced by the page cannot suppress CC",(
   s.stop();
 });
 
+test("a paused player picked beside a playing video stays selected when reopening settings",()=>{
+  const s=setup("videojs",[],(_,add)=>add("plyr",[],true));
+  s.controls["pick-1"].dispatchEvent(new Event("click"));
+  s.replace();
+  assert.equal(s.page.KoeNativeSession.show(),true);
+  assert.equal(s.roots[1].root.nodes[0].covered,true);
+  assert.equal(!!s.root.nodes[0].covered,false);
+  s.stop();
+});
+
 test("a route change on a reused player or active playback moving to a different video releases CC",()=>{
   const s=setup("plyr",[],(_,add)=>add("videojs",[],true));
+  assert.equal(s.result.picking,true);
+  s.controls["pick-0"].dispatchEvent(new Event("click"));
   s.replace();
   s.video.paused=true;s.roots[1].video.paused=false;
   assert.equal(s.page.KoeNativeSession.show(),false);
@@ -324,6 +356,50 @@ test("a Video.js description live region and an ambiguous wrapper are left alone
   });
   assert.equal(mixed.result.ok,false);
   assert.equal(hidden.mode,"hidden");
+});
+
+test("translation only borrows the player surface only while a current line can be shown",async()=>{
+  const s=setup("videojs");
+  await s.translate();
+  s.change("translation-only",true);
+  assert.equal(!!s.root.nodes[0].covered,false);
+  s.jobs[0].resolve("你好");await flush();
+  assert.equal(s.controls.original.hidden,true);
+  assert.equal(s.root.nodes[0].covered,true);
+  s.change("translation-only",false);
+  assert.equal(s.controls["replace-cc"].checked,false);
+  assert.equal(s.root.nodes[0].covered,false);
+  s.stop();
+  const en=track("en","disabled");
+  const n=setup("native",[en]);
+  await n.translate();
+  n.change("translation-only",true);
+  assert.equal(en.mode,"showing");
+  n.jobs[0].reject(Error("offline"));await flush();
+  assert.ok(en.mode==="showing" || !n.controls.original.hidden);
+  n.stop();
+  assert.equal(en.mode,"disabled");
+});
+
+test("video fullscreen follows second-track gaps and restores the normal view",()=>{
+  const a=track(),b=track("zh","disabled","你好");
+  const s=setup("native",[a,b]);
+  s.change("target","1");
+  s.change("translation-only",true);
+  const modes=()=>[a.mode,b.mode];
+  s.document.fullscreenElement=s.video;
+  s.document.dispatchEvent(new Event("fullscreenchange"));
+  assert.deepEqual(modes(),["hidden","showing"]);
+  b.activeCues=[];b.dispatchEvent(new Event("cuechange"));
+  assert.deepEqual(modes(),["showing","hidden"]);
+  b.activeCues=[{text:"回来"}];b.dispatchEvent(new Event("cuechange"));
+  assert.deepEqual(modes(),["hidden","showing"]);
+  s.document.fullscreenElement=null;s.document.dispatchEvent(new Event("fullscreenchange"));
+  assert.deepEqual(modes(),["hidden","hidden"]);
+  assert.equal(s.controls.original.hidden,true);
+  assert.equal(s.controls.secondary.textContent,"回来");
+  s.stop();
+  assert.deepEqual(modes(),["showing","disabled"]);
 });
 
 test("native handoff on a missing overlay, PiP, cue loss and stop is reversible",()=>{
@@ -373,6 +449,8 @@ test("explicit CC off is preserved without waiting for the asynchronous change e
   assert.deepEqual([en.mode,ja.mode],["disabled","disabled"]);
 });
 
+// With neither an HTML owner nor a verifiable cue list the next movie
+// can repurpose the track, so the original no-write rule still applies.
 for (const signal of ["currentSrc","srcObject","src","emptied","episode"]) {
   test("no restoration into another movie on the same video element after "+signal,()=>{
     const en=track("en"),ja=track("ja","disabled","こんにちは");
@@ -388,6 +466,126 @@ for (const signal of ["currentSrc","srcObject","src","emptied","episode"]) {
     assert.deepEqual([en.mode,ja.mode],["hidden","hidden"]);
   });
 }
+
+test("a script track survives reload or an episode-only route change only with the same resource and cues",()=>{
+  for (const action of ["load","episode","source","new-object","replaced","extra","off","switch"]) {
+    const en=track(),fr=track("fr","disabled","Bonjour");
+    en.cues=[...en.activeCues];
+    let src="a.mp4";
+    const s=setup("native",[en,fr],({video})=>{video.getAttribute=()=>src;});
+    assert.equal(en.mode,"hidden");
+    if (action==="source") src="b.mp4"; // currentSrc may still be the old URL at emptied.
+    if (action==="new-object") s.video.srcObject={};
+    if (action==="replaced") en.cues[0]={text:"Hello"};
+    if (action==="extra") en.cues.push({text:"Next"});
+    if (action==="off") en.mode="disabled";
+    if (action==="switch") fr.mode="showing";
+    if (action==="episode") {s.page.location.search="?episode=two";s.poll();}
+    else s.video.dispatchEvent(new Event("emptied"));
+    assert.equal(s.page.KoeNativeSession,undefined);
+    assert.equal(en.mode,action==="load" || action==="episode" ? "showing" :
+      action==="off" ? "disabled":"hidden",action);
+    assert.equal(fr.mode,action==="switch"?"showing":"disabled");
+  }
+});
+
+function retainedTracks() {
+  const en=track("en"),ja=track("ja","disabled","こんにちは"),fr=track("fr","disabled","Bonjour");
+  const native=[en,ja,fr];
+  const s=setup("native",native,({video})=>{
+    video.children=native.map(track=>({localName:"track",parentNode:video,track,src:track.language+".vtt"}));
+  });
+  s.change("target","1");
+  assert.deepEqual(native.map(t=>t.mode),["hidden","hidden","disabled"]);
+  return {...s,native,en,ja,fr,modes:()=>native.map(t=>t.mode)};
+}
+
+test("PiP reload preserves both native lines only for the same movie and the same pair",()=>{
+  for (const scenario of ["reload","program","stopped","off","late-switch","changed-src","changed-cc","new-cue","new-track"]) {
+    const en=track(),ja=track("ja","disabled","こんにちは"),fr=track("fr","disabled","Bonjour");
+    const list=[en,ja,fr];
+    for (const t of list) t.cues=t.activeCues.slice();
+    const s=setup("native",list,({video})=>{
+      video.src=video.currentSrc;
+      video.getAttribute=k=>k==="src"?video.src:null;
+      if (!["program","new-cue"].includes(scenario)) {
+        video.children=list.map(track=>({localName:"track",parentNode:video,track,src:track.language+".vtt"}));
+      }
+    });
+    const session=s.page.KoeNativeSession;
+    s.change("target","1");
+    s.document.pictureInPictureElement=s.video;
+    s.video.dispatchEvent(new Event("enterpictureinpicture"));
+    assert.deepEqual(list.map(t=>t.mode),["showing","hidden","disabled"]);
+    if (scenario==="changed-src") s.video.src="blob:next";
+    s.video.dispatchEvent(new Event("emptied"));
+    if (scenario==="off") en.mode="disabled";
+    if (scenario==="changed-cc") s.video.children[0].src="different.vtt";
+    if (scenario==="stopped") s.stop();
+    if (scenario==="new-cue") en.cues[0]={text:"different"};
+    if (scenario==="new-track") list.push(track("es"));
+    s.video.dispatchEvent(new Event("loadedmetadata"));
+    if (scenario==="late-switch") {en.mode="disabled";fr.mode="showing";}
+    s.document.pictureInPictureElement=null;
+    s.video.dispatchEvent(new Event("leavepictureinpicture"));
+    if (["reload","program"].includes(scenario)) {
+      assert.equal(s.page.KoeNativeSession,session,scenario);
+      assert.equal(s.controls.original.textContent,"Hello");
+      assert.equal(s.controls.secondary.textContent,"こんにちは");
+      assert.deepEqual(list.map(t=>t.mode),["hidden","hidden","disabled"]);
+    } else assert.equal(s.page.KoeNativeSession,undefined,scenario);
+    s.stop();
+    assert.equal(ja.mode,"disabled",scenario);
+    if (scenario==="off" || scenario==="late-switch") assert.equal(en.mode,"disabled");
+    if (scenario==="late-switch") assert.equal(fr.mode,"showing");
+    if (scenario==="new-track") assert.equal(list.at(-1).mode,"showing");
+  }
+});
+
+test("reloading media releases only retained track elements, including borrowed PiP modes",()=>{
+  for (const signal of ["emptied","src","currentSrc","pip","early-stop"]) {
+    const s=retainedTracks();
+    if (signal==="pip") {
+      s.document.pictureInPictureElement=s.video;
+      s.video.dispatchEvent(new Event("enterpictureinpicture"));
+      assert.deepEqual(s.modes(),["showing","hidden","disabled"]);
+    }
+    if (signal==="src") s.video.getAttribute=()=>"next.mp4";
+    if (signal==="currentSrc" || signal==="early-stop") s.video.currentSrc="next.mp4";
+    if (signal==="early-stop") s.stop();
+    else if (signal==="src" || signal==="currentSrc") s.poll();
+    else s.video.dispatchEvent(new Event("emptied"));
+    assert.equal(s.page.KoeNativeSession,undefined);
+    assert.deepEqual(s.modes(),["showing","disabled","disabled"],signal);
+  }
+});
+
+test("media reset never revives a replaced, reassigned or explicitly deselected original",()=>{
+  for(const action of ["disabled","site-switch","rebuilt","new-file","moved","pip-off"]) {
+    const s=retainedTracks();
+    if (action==="disabled") s.en.mode="disabled";
+    if (action==="site-switch") s.fr.mode="showing";
+    if (action==="rebuilt") {
+      s.native[0]=track("en","disabled","different movie");
+      s.video.children[0].track=s.native[0];
+    }
+    if (action==="new-file") s.video.children[0].src="new.vtt";
+    if (action==="moved") s.video.ownerDocument={};
+    if (action==="pip-off") {
+      s.change("source","1");
+      s.document.pictureInPictureElement=s.video;
+      s.video.dispatchEvent(new Event("enterpictureinpicture"));
+      assert.equal(s.ja.mode,"showing");
+      s.ja.mode="disabled";
+    }
+    if (["new-file","moved"].includes(action)) s.stop();
+    else s.video.dispatchEvent(new Event("emptied"));
+    assert.deepEqual(s.native.filter(t=>t.mode==="showing"),action==="site-switch"?[s.fr]:[],action);
+    assert.notEqual(s.en.mode,"showing",action);
+    if (action!=="moved") assert.equal(s.ja.mode,"disabled",action);
+    if (action==="rebuilt") assert.equal(s.native[0].mode,"disabled");
+  }
+});
 
 test("a new showing language before its addtrack event also wins",()=>{
   const en=track("en"),available=[en];
