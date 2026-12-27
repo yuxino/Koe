@@ -147,15 +147,48 @@ async function presentation(browser) {
         return kind==="wrapper"?qa.panel.host.parentNode===qa.root && !shield.hidden:
           qa.en.mode==="showing" && shield.hidden;
       },kind);
+      if (kind==="pip") {
+        // Select a second track after entering PiP, then change it after a
+        // same-URL reload. The site, media element and original remain intact.
+        await page.evaluate(()=>{
+          qa.session=window.KoeNativeSession;
+          qa.fr=qa.video.addTextTrack("captions","fr","fr");
+          qa.fr.mode="disabled";
+          qa.fr.addCue(new VTTCue(0,5.9,"Bonjour"));
+        });
+        await page.waitForFunction(()=>qa.panel.querySelector("#target").options.length===4);
+        const choose=index=>page.evaluate(index=>{
+          const field=qa.panel.querySelector("#target");
+          field.value=String(index);
+          field.dispatchEvent(new Event("change"));
+        },index);
+        await choose(1);
+        await page.waitForFunction(()=>qa.ja.mode==="hidden" && qa.ja.activeCues?.length===1);
+        await page.evaluate(async()=>{
+          qa.video.load();
+          await qa.video.play();
+          qa.video.pause();
+        });
+        await page.waitForFunction(()=>document.pictureInPictureElement===qa.video &&
+          qa.en.activeCues?.length===1 && window.KoeNativeSession===qa.session);
+        await choose(2);
+        await page.waitForFunction(()=>qa.fr.mode==="hidden" && qa.fr.activeCues?.length===1);
+      }
       await page.evaluate(async kind=>{
         if (kind==="pip") await document.exitPictureInPicture();
         else await document.exitFullscreen();
       },kind);
       await page.waitForFunction(()=>qa.en.mode==="hidden" && !qa.panel.querySelector(".caption").hidden);
+      if (kind==="pip") {
+        await page.waitForFunction(()=>window.KoeNativeSession===qa.session &&
+          qa.panel.querySelector(".secondary").textContent==="Bonjour");
+        assert.deepEqual(await modes(page),["hidden","disabled"]);
+      }
       console.log("PASS presentation handoff and return",kind);
     }
     await page.evaluate(()=>window.KoeNativeSession.stop());
     assert.deepEqual(await modes(page),["showing","disabled"]);
+    assert.equal(await page.evaluate(()=>!qa.fr || qa.fr.mode==="disabled"),true);
   } finally {await page.close();}
 }
 
