@@ -1,5 +1,5 @@
 <div align="center">
-  <a href="docs/brand/product-icon.png"><img src="https://cdn.jsdelivr.net/gh/yuxino/Koe@main/docs/brand/product-icon.png" width="96" alt="Koe"></a>
+  <a href="docs/brand/koe-portrait.png"><img src="https://cdn.jsdelivr.net/gh/yuxino/Koe@832f02953731d1f19908f86c9e93e13019b0e602/docs/brand/koe-portrait.png" width="96" alt="Koe"></a>
   <h1>Koe</h1>
   <p>Read web pages and watch videos in two languages.</p>
   <p><a href="https://koe.yuxino.cn/en.html">Website</a> · <a href="https://github.com/yuxino/Koe/releases/tag/v0.2.6-beta">Chrome Beta</a> · <a href="https://github.com/yuxino/Koe/releases/tag/v1.9.6">Mac stable</a></p>
