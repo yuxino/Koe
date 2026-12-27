@@ -317,6 +317,13 @@ test("a Video.js description live region and an ambiguous wrapper are left alone
     root.querySelectorAll=s=>s==="video"?[video,{}]:query(s);
   });
   assert.equal(ambiguous.result.ok,false);
+  const hidden=track("en","hidden");
+  const mixed=setup("videojs",[hidden],({root,video})=>{
+    const query=root.querySelectorAll;
+    root.querySelectorAll=s=>s==="video"?[video,{}]:query(s);
+  });
+  assert.equal(mixed.result.ok,false);
+  assert.equal(hidden.mode,"hidden");
 });
 
 test("native handoff on a missing overlay, PiP, cue loss and stop is reversible",()=>{
@@ -387,6 +394,16 @@ test("a new showing language before its addtrack event also wins",()=>{
   const s=setup("native",available);
   const ja=track("ja","showing","こんにちは");
   available.push(ja);
+  s.stop();
+  assert.deepEqual(available.map(t=>t.mode),["hidden","showing"]);
+});
+
+test("a new showing language still wins after the addtrack callback",()=>{
+  const en=track("en"),available=[en];
+  const s=setup("native",available);
+  const ja=track("ja","showing","こんにちは");
+  available.push(ja);
+  s.video.textTracks.dispatchEvent(Object.assign(new Event("addtrack"),{track:ja}));
   s.stop();
   assert.deepEqual(available.map(t=>t.mode),["hidden","showing"]);
 });

@@ -129,6 +129,7 @@
     candidates.sort((a,b)=>Number(a.video.paused)-Number(b.video.paused)||b.area-a.area);
     for (const {video} of candidates) {
       const player=yt || customAdapter(video);
+      if (!player && video.closest?.(".video-js,.plyr")) continue;
       const tracks=[...video.textTracks].filter(isCaption);
       const sample=player?.sample();
       const usingDOM=!!sample?.text || (!!yt && !tracks.length);
@@ -204,7 +205,10 @@
   function createLocalTranslator(api, maxEntries=128) {
     let engine = null, preparing=null, epoch=0, cache=new Map(), pending=new Map();
     function dispose() {
-      epoch++; preparing?.abort(); preparing=null; engine?.destroy?.(); engine=null; cache.clear(); pending.clear();
+      epoch++; preparing?.abort(); preparing=null;
+      const old=engine;
+      engine=null; cache.clear(); pending.clear();
+      try { old?.destroy?.(); } catch { /* A disconnected model must not prevent restoring the page or CC. */ }
     }
     const failure=(code,message)=>Object.assign(new Error(message),{code});
     function pairFor(from,to) {

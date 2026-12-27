@@ -249,8 +249,14 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
         return track.mode==="disabled" && initialTracks.has(track) &&
           held.get(track)?.before==="showing";
       });
+      // An asynchronously added default can be hidden while Koe is active.
+      // If the site leaves that choice intact, restore it without reviving
+      // the previous default. A later explicit CC choice still takes priority.
+      const newDefault=[...live].some(track=>!initialTracks.has(track) &&
+        held.get(track)?.before==="showing" && held.get(track).after===track.mode);
       for (const [track,{before,after}] of held) {
-        if (!live.has(track) || track.mode!==after || (changedSelection && before==="showing")) continue;
+        if (!live.has(track) || track.mode!==after) continue;
+        if (before==="showing" && (changedSelection || (newDefault && initialTracks.has(track)))) continue;
         track.mode=before;
       }
     }
