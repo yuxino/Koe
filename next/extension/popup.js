@@ -33,11 +33,13 @@ for (const [value, name] of Object.entries(languages)) {
     select.add(option);
   }
 }
-function showLanguages() {
+function showChoices() {
   for (const [field, name] of [[from, $("fromName")], [to, $("toName")]]) {
     name.lang = field.value;
     name.textContent = languages[field.value] || "";
   }
+  $("scopeName").textContent = scope.selectedOptions?.[0]?.label || "";
+  $("modeName").textContent = mode.selectedOptions?.[0]?.label || "";
 }
 function defaults(source) {
   from.value = source || "en";
@@ -47,7 +49,7 @@ function defaults(source) {
     mode.value = localStorage.getItem("mode") === "only" ? "only" : "dual";
   } catch { /* Preferences are optional. */ }
   to.value = preferred !== from.value ? preferred : (from.value === "en" ? "zh" : "en");
-  showLanguages();
+  showChoices();
 }
 function matches() {
   return current && !(newSelection && scope.value === "selection") && current.from === from.value && current.to === to.value && current.scope === scope.value;
@@ -62,7 +64,7 @@ function showPage(active) {
     : hint;
 }
 function refresh() {
-  showLanguages();
+  showChoices();
   restore.hidden = !current;
   stop.hidden = !captions && !current && !hasCard;
   lookup.hidden = !newSelection;

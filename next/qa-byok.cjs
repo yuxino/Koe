@@ -82,7 +82,8 @@ async function check(browser,locale,width) {
   };
   const fits = async () => assert.deepEqual(await p.evaluate(() =>
     [...document.querySelectorAll("html,body,main,button,.pair,.choice,.option,#azurePreview,#azureResult")]
-      .filter(el => el.scrollWidth > el.clientWidth+1).map(el => el.id || el.tagName)),[]);
+      .filter(el => el.scrollWidth > el.clientWidth+1).map(el => [el.id || el.className || el.tagName,
+        el.querySelector("select")?.id,el.clientWidth,el.scrollWidth])),[]);
   // A native select can clip the selected value without causing page overflow.
   // Exercise every choice in both directions, including long and RTL labels.
   const checkPair = async (ids,count) => {
@@ -124,10 +125,14 @@ async function check(browser,locale,width) {
   assert.ok(await field("Panel").isHidden());
   await fits();
   await checkPair(["from","to"],39);
+  await checkPair(["scope"],3);
+  await checkPair(["mode"],2);
   if (width === 392) {
     await p.evaluate(() => document.documentElement.style.zoom = "1.5");
     await fits();
     await checkPair(["from","to"],39);
+    await checkPair(["scope"],3);
+    await checkPair(["mode"],2);
     await p.evaluate(() => document.documentElement.style.zoom = "");
   }
   await p.locator("#from").selectOption("id");

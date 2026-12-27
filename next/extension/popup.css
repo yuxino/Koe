@@ -51,8 +51,12 @@ svg { height: 17px; width: 17px; stroke: currentColor; stroke-width: 1.7; stroke
 .choice:has(select:disabled) { opacity: .68 }
 #swap, #azurePanel .pair > span { align-self: center; margin-top: 23px }
 #swap { min-width: 40px; min-height: 42px; color: var(--accent) }
-.option { min-height: 39px; font-size: 13px; color: var(--muted) }
-.option select { color: var(--ink); padding-inline: 5px 2px; text-align: right; max-width: 210px }
+.option { min-height: 39px; font-size: 13px; color: var(--muted); gap: 6px }
+.option label { flex: none }
+.option .choice {
+  flex: 0 1 auto; min-width: 0; min-height: 36px; font-size: inherit;
+  border: 0; padding: 6px 5px; text-align: end;
+}
 option { color: var(--ink); background: var(--paper) }
 .primary { width: 100%; margin-top: 13px; padding: 11px; font-weight: 650; color: white; background: #7047af; border-radius: 11px }
 .primary:hover { background: #5e389d; color: white }
@@ -98,7 +102,7 @@ p { color: var(--muted); line-height: 1.65; font-size: 13px }
   header { flex-wrap: wrap }
   .switch svg { display: none }
   .option { flex-direction: column; align-items: stretch; margin-block: 8px }
-  .option select { max-width: 100%; text-align: start }
+  .option .choice { text-align: start }
   .pair label { display: flex; align-items: stretch }
   button { overflow-wrap: anywhere }
 }

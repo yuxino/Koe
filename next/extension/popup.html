@@ -46,18 +46,24 @@
         <button id="lookup" hidden class="primary" data-zh="只翻译选中文字">Translate just the selection</button>
         <div class="option">
           <label for="scope" data-zh="翻译范围">Translate</label>
-          <select id="scope">
-            <option value="article" data-zh="正文优先">Main content</option>
-            <option value="page" data-zh="整个网页">Full page</option>
-            <option id="selection" value="selection" hidden data-zh="选中段落">Selected paragraphs</option>
-          </select>
+          <span class="choice">
+            <bdi id="scopeName" aria-hidden="true"></bdi>
+            <select id="scope">
+              <option value="article" data-zh="正文优先">Main content</option>
+              <option value="page" data-zh="整个网页">Full page</option>
+              <option id="selection" value="selection" hidden data-zh="选中段落">Selected paragraphs</option>
+            </select>
+          </span>
         </div>
         <div class="option">
           <label for="mode" data-zh="阅读模式">Show</label>
-          <select id="mode">
-            <option value="dual" data-zh="双语对照">Both languages</option>
-            <option value="only" data-zh="仅译文">Translation only</option>
-          </select>
+          <span class="choice">
+            <bdi id="modeName" aria-hidden="true"></bdi>
+            <select id="mode">
+              <option value="dual" data-zh="双语对照">Both languages</option>
+              <option value="only" data-zh="仅译文">Translation only</option>
+            </select>
+          </span>
         </div>
         <button id="translate" class="primary" data-zh="翻译网页">Translate page</button>
         <button id="restore" hidden data-zh="恢复原文并停止网页翻译">Restore page and stop translating</button>
