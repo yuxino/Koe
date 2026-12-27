@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Field notes · Public feed fixture</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#282536;background:#f8f7fa;font:16px/1.55 system-ui,sans-serif}
+header,section{margin:auto;max-width:1160px;padding:20px}header{display:flex;justify-content:space-between;align-items:center}header strong{font-size:21px}
+section{display:grid;grid-template-columns:180px minmax(0,1fr) 240px;gap:28px;padding-top:0}
+article,aside,form{background:white;padding:18px 22px;border:1px solid #e6e2ed;border-radius:14px;margin-bottom:16px}
+aside{align-self:start}
+nav a,aside a,[role=menuitem]{display:block;margin:7px 0 14px}
+a,button,[role=button],[role=menuitem]{cursor:pointer;color:#67429c}
+article[role=button]{color:inherit}
+[role=toolbar]{display:flex;gap:12px;flex-wrap:wrap}
+button,input{font:inherit;padding:6px 12px;border:1px solid #dbd3e7;background:#fff;border-radius:9px;min-width:0;max-width:100%}
+h1,h2{font-size:20px;margin:0 0 10px}h2{font-size:17px}
+p{margin:0 0 14px}label{display:block}input{display:block;margin-top:6px}
+@media(max-width:760px){section{display:block}nav{display:flex;gap:12px;flex-wrap:wrap}}
+</style>
+<header><strong data-check="brand">Morning dispatch</strong><button data-check="new" id="new">New post</button></header>
+<section>
+<nav><a href="#top" data-check="home">Home</a><a href="#saved" data-check="saved">Bookmarks</a><a href="#trips" data-check="trips">Travel reports</a>
+<label data-check="search" for="query">Search by topic</label><input id="query" autocomplete="off"></nav>
+<main id="top">
+<h1 data-check="latest">Latest updates</h1>
+<article role="button" tabindex="0" id="card">
+<div lang="en" data-check="post">The last train leaves at midnight.</div>
+<div role="toolbar"><button data-check="reply" id="reply"><span>Reply</span></button><button data-check="share">Share</button></div>
+</article>
+<article id="second">
+<div style="display:contents"><span data-check="contents">The station cafe opens at six.</span></div>
+<div lang="en" id="replace" data-check="replace">A new bridge opened this morning.</div>
+<p><span lang="ja" data-check="ja">受付終了</span> <span lang="zh" data-skip>今日已结束</span></p>
+<span lang="es" data-check="es">La próxima salida es a las nueve.</span>
+<p lang="zh-CN" data-skip>这是中文原文。</p>
+</article>
+<article id="news"><p data-check="body">A quiet walk through the market.</p><div role="button" data-check="more" tabindex="0">Show more</div></article>
+<form autocomplete="off"><input aria-label="Draft" value="Synthetic draft"><input type="password" autocomplete="off" aria-label="Password"><p data-skip>Private form note</p></form>
+<div role="textbox" data-skip>Private editor draft</div>
+<div contenteditable data-skip>Private unsent message</div>
+<div translate="no" data-skip>Private opt out</div>
+<div hidden data-skip>Private hidden text</div>
+<div id="stream"></div>
+</main>
+<aside><h2 data-check="popular">Popular now</h2><div role="menu"><a role="menuitem" data-check="parks" href="#parks">National parks</a><a role="menuitem" data-check="bikes" href="#bikes">Cycling routes</a></div><button id="swap" data-check="swap">Change topic</button></aside>
+</section>
+<script>
+const stream = document.getElementById("stream");
+function appendPost(i) {
+  const item = document.createElement("article");
+  item.setAttribute("role","button");
+  const text = document.createElement("div");
+  text.lang = "en";
+  text.textContent = "The ferry arrives at pier " + i + ".";
+  item.append(text);
+  stream.append(item);
+}
+document.querySelector("#new").onclick=()=>appendPost(stream.childElementCount+1);
+document.querySelector("#reply").onclick=()=>document.querySelector("#query").focus({preventScroll:true});
+document.querySelector("#swap").onclick=()=>{document.querySelector("#replace").textContent="The walking trail is closed for repairs."};
+</script>
+</html>
