@@ -97,6 +97,16 @@ function setup(kind="videojs",native=[],configure) {
   };
 }
 
+test("an inaccessible track explains the CC and original-page options without starting a session",()=>{
+  const s=setup("native",[]);
+  assert.equal(s.result.ok,false);
+  assert.match(s.result.reason,/No accessible subtitle track/);
+  assert.match(s.result.reason,/CC/);
+  assert.match(s.result.reason,/original video page/);
+  assert.equal(s.page.KoeNativeSession,undefined);
+  assert.equal(s.jobs.length,0);
+});
+
 for(const kind of ["youtube","videojs","plyr"]) {
   test(kind+" preserves the site's own captions until opted in, restores each cue and keeps CC enabled",()=>{
     const s=setup(kind);

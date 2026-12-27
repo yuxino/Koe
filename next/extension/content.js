@@ -9,8 +9,8 @@
   function activate() {
     const choices=find();
     if (!choices.length) return {ok:false,reason:t(
-      "Turn on CC first. If the player is embedded or inaccessible, try Koe on the video’s original page.",
-      "请先打开 CC。若播放器嵌在其他网页或无法读取，请到视频原站再打开 Koe。")};
+      "No accessible subtitle track. Turn on CC or try Koe on the original video page.",
+      "暂时读不到字幕。请打开 CC，或到视频原站再试。")};
     return choices.length>1 ? pick(choices) : attach(choices[0],false);
   }
 
