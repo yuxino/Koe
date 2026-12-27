@@ -2,7 +2,7 @@
 
 # Koe Beta
 
-Read a page in two languages, look up a phrase or add a second subtitle line to a video. [Download the published 0.2.6 Beta](https://github.com/yuxino/Koe/releases/tag/v0.2.6-beta). Version 0.2.7 is an unreleased candidate. The [draft](https://github.com/yuxino/Koe/pull/2) lives under `next/` and runs independently of Koe 1.9.6 and Helper.
+Read a page in two languages, look up a phrase or add a second subtitle line to a video. [Download the published 0.2.6 Beta](https://github.com/yuxino/Koe/releases/tag/v0.2.6-beta). Version 0.2.7 is an unreleased candidate. The [preview source](https://github.com/yuxino/Koe/pull/2) lives under `next/` and runs independently of Koe 1.9.6 and Helper.
 
 On-device translation is free and needs no key or sign-in. Web pages, selections and subtitles share 39 language options. Chrome checks whether your device can translate the chosen pair. The interface uses Simplified Chinese for Chinese browser locales and English otherwise.
 
@@ -42,19 +42,21 @@ The key is temporary by default. If you opt in, Koe saves it **unencrypted** in 
 
 ## Video support
 
-- Choose a second track or start a local translation. Press **Alt + L** (**⌥ L** on Mac) or click **Original only**. Press again or click **Show both** to check the current line. The button stays next to Koe when you hide settings. The shortcut is separate from the reader’s Alt + J and the stable extension’s Alt + K.
+- Choose a second track or start a local translation. Press **Alt + L** (**⌥ L** on Mac) or click **Original only**. Press again to return to your previous view. The button stays next to Koe when you hide settings. The shortcut is separate from the reader’s Alt + J and the stable extension’s Alt + K.
 - The shortcut works when the page receives the keystroke. If a player control has focus, click the video image or use the button. While the second line is hidden, Koe keeps the translation session and skips new requests. YouTube’s own CC stays under your control.
 - If a video adds another native subtitle track while you watch, select it in **Second subtitle track**. The original selection stays in place.
 - Native HTML video captions, including a prior [Wikimedia Commons test](EGO-QA.md). On YouTube, turn on CC and choose its language in Koe. Reopen Koe when you switch videos. Only visible CC in the main player was tested, on two public lectures. This remains experimental.
 - Koe clears the overlay when the tab is hidden. When you return, it reads the current line and checks the player position again. After a seek, if YouTube still shows the previous line, the translation may pause for about half a second.
-- Player-container fullscreen keeps the overlay. Video-only fullscreen hands the selected native tracks back to the browser. Standard picture-in-picture hands back the original track. The browser decides what it displays. Return to normal view to resume local translation.
+- When the player goes fullscreen, Koe tries to keep the overlay in the player. If the video itself goes fullscreen, the browser draws the selected native tracks. In picture-in-picture, Koe hands the original track back to the browser. The floating window may show no text. Return to the page for both lines.
 - No speech recognition, private subtitle APIs, cross-origin player injection or DRM workarounds. No Bilibili or Netflix adapter. Use [Mimi](https://github.com/yuxino/Mimi) for speech recognition.
 
 ### Caption changes in the 0.2.7 candidate
 
-- **Native tracks.** Stop Koe to restore the tracks you started with, including two tracks shown together. If you switch languages in the player or turn CC off, Koe respects that choice. It won’t restore the old tracks on a different video.
+- **Pick a video.** If several visible players have captions, select one. Use **Switch** to choose another. Koe can also find some same-origin embeds and open web components. For a blocked embed, open the original video page and enable CC.
+- **Translation only.** When you have a second line, choose **Translation only**. If a translation is missing, you still see the original. Alt + L switches between the original and your chosen view.
+- **Native tracks.** Stop Koe to release the tracks it changed. Changes you make in the player take priority. If the player reloads the same video in picture-in-picture, Koe can keep the two native tracks when it can still identify both. After a video change, reopen Koe.
 - **Visible CC.** On YouTube, Video.js and Plyr, turn on CC first. If Koe can read the active player’s caption text, it leaves the original in place by default. Select **Show original captions in Koe** to put both lines together. If Koe can’t display the original or translation fails, the player keeps its captions.
-- **Test scope.** The local test uses real browser subtitle tracks and simulated Video.js and Plyr caption elements. [Earlier YouTube checks](BETA-QA.md) covered two MIT lectures. They don’t verify the new replacement option on live sites or subtitle display in picture-in-picture.
+- **Try the player layouts.** Run `node scripts/build-embedded.cjs` from `next/` and open `dist/Koe-CC-Try.html`. This offline sample uses a silent clip with English and Chinese tracks. See [caption checks](FEED-QA.md#caption-follow-up) and [earlier YouTube checks](BETA-QA.md) for coverage.
 
 ## Verification
 

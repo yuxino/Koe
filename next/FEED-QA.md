@@ -21,3 +21,13 @@ In `next/`, run `node scripts/build-feed-demo.cjs`. Open `dist/Koe-Beta-0.2.7-Fe
 - **Video.** The same eleven offline track-switch and media-replacement scenarios ran against both versions in Ego, using a browser adapter for the independent verifier. The old scripts failed single-track switch, dual-track switch and source replacement. The candidate passed all eleven. Player-specific browser tests use a real local video with simulated Video.js and Plyr markup. They do not establish live-site compatibility or picture-in-picture subtitle visibility.
 
 The candidate requests the existing activeTab and scripting permissions. The optional Azure host is unchanged. Page reading and captions never use the optional selection provider.
+
+## Caption follow-up
+
+The eleven checks above covered the initial feed build. A separate check on that build found that reloading media with a retained subtitle track could leave the original hidden. The fix checks track identity and respects a player that switches languages or turns captions off.
+
+On macOS, the local Ego Lite fixture used the scripts from the caption review build at `3bd2485`. Thirteen picture-in-picture cases covered plain video, same-origin frames, open shadow roots and script-created tracks. The same-video cases kept the two selected native tracks on return. Changing the source or the player's CC choice ended the previous session. The fixture used a silent clip, local subtitle files and the browser's picture-in-picture API.
+
+Later tests cover choosing the second track while already in picture-in-picture, before or after a same-video reload. Run `node --test tests/player-caption.test.js` for these simulated player cases, including replaced tracks and cues. The browser suite in `qa-caption-adapters.cjs` also exercises a reload when the browser allows picture-in-picture.
+
+These checks do not verify the installed Ego toolbar, native macOS fullscreen controls or text inside a system floating window. They do not establish support for every site, cross-origin players or a site that draws captions into the video pixels.
