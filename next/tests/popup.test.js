@@ -128,7 +128,7 @@ test("selected paragraphs default to the detected language and use only the acti
   assert.equal(elements["#to"].value,"zh");
   assert.equal(elements["#scope"].value,"selection");
   await elements["#translate"].click();
-  assert.deepEqual(files,["core.js","reader.js","page-dom.js","page-session.js","lookup.js","page.js"]);
+  assert.deepEqual(files,["core.js","reader.js","page-dom.js","source-pool.js","page-session.js","lookup.js","page.js"]);
   assert.deepEqual({...args[0]}, {from:"ja",to:"zh",mode:"dual",scope:"selection"});
   assert.deepEqual([...saved], [["target","zh"],["mode","dual"]]);
 });
@@ -155,6 +155,24 @@ test("changing reading mode reuses an existing session and keeps the model warm"
   elements["#mode"].change();
   await elements["#translate"].click();
   assert.deepEqual(changes,["only","show"]);
+});
+
+test("language labels follow detection, native selection, swap and an open reader", async () => {
+  const {elements} = popup({info:{lang:"id-ID"},language:"zh-CN"});
+  const reopened = popup({info:{page:{from:"he",to:"id",scope:"page",mode:"dual"}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(elements["#fromName"].textContent,"Bahasa Indonesia");
+  assert.equal(elements["#toName"].textContent,"简体中文");
+  elements["#to"].value = "ar";
+  elements["#to"].change();
+  assert.equal(elements["#toName"].textContent,"العربية");
+  elements["#swap"].click();
+  assert.equal(elements["#fromName"].lang,"ar");
+  assert.equal(elements["#fromName"].textContent,"العربية");
+  assert.equal(elements["#toName"].lang,"id");
+  assert.equal(elements["#toName"].textContent,"Bahasa Indonesia");
+  assert.equal(reopened.elements["#fromName"].textContent,"עברית");
+  assert.equal(reopened.elements["#toName"].textContent,"Bahasa Indonesia");
 });
 
 test("exact lookup only sends the language pair to the active tab and leaves the reader running", async () => {

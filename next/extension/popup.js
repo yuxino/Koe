@@ -1,4 +1,13 @@
 "use strict";
+// Size the real action independently of its initial, often tiny viewport.
+// Once the browser has painted the preferred width, allow a constrained
+// or zoomed window to reflow. A normal tab never needs the sizing pass.
+if (chrome.extension?.getViews({type:"popup"}).includes(window)) {
+  document.documentElement.classList.add("measuring");
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    document.documentElement.classList.remove("measuring");
+  }));
+}
 const $ = id => document.querySelector("#" + id);
 const zh = /^zh(?:-|$)/i.test(navigator.language);
 const t = (en, cn) => zh ? cn : en;
@@ -24,6 +33,12 @@ for (const [value, name] of Object.entries(languages)) {
     select.add(option);
   }
 }
+function showLanguages() {
+  for (const [field, name] of [[from, $("fromName")], [to, $("toName")]]) {
+    name.lang = field.value;
+    name.textContent = languages[field.value] || "";
+  }
+}
 function defaults(source) {
   from.value = source || "en";
   let preferred = language(navigator.language) || "en";
@@ -32,6 +47,7 @@ function defaults(source) {
     mode.value = localStorage.getItem("mode") === "only" ? "only" : "dual";
   } catch { /* Preferences are optional. */ }
   to.value = preferred !== from.value ? preferred : (from.value === "en" ? "zh" : "en");
+  showLanguages();
 }
 function matches() {
   return current && !(newSelection && scope.value === "selection") && current.from === from.value && current.to === to.value && current.scope === scope.value;
@@ -46,6 +62,7 @@ function showPage(active) {
     : hint;
 }
 function refresh() {
+  showLanguages();
   restore.hidden = !current;
   stop.hidden = !captions && !current && !hasCard;
   lookup.hidden = !newSelection;
@@ -154,7 +171,7 @@ translate.addEventListener("click", () => onTab(t("Preparing translationâ€¦","æ­
     }, [options.mode]);
   }
   if (!result) {
-    await chrome.scripting.executeScript({target, files:["core.js","reader.js","page-dom.js","page-session.js","lookup.js","page.js"]});
+    await chrome.scripting.executeScript({target, files:["core.js","reader.js","page-dom.js","source-pool.js","page-session.js","lookup.js","page.js"]});
     result = await run(target, config => globalThis.KoeStartPage(config), [options]);
   }
   if (!result?.ok) return result?.reason || blocked;

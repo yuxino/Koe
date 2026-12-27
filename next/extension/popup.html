@@ -25,11 +25,23 @@
       </div>
       <section id="reading">
         <div class="pair">
-          <label><span data-zh="原文">From</span><select id="from"></select></label>
+          <label>
+            <span data-zh="原文">From</span>
+            <span class="choice">
+              <bdi id="fromName" aria-hidden="true"></bdi>
+              <select id="from"></select>
+            </span>
+          </label>
           <button id="swap" title="Swap languages" aria-label="Swap languages">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h16l-4-4M20 16H4l4 4"/></svg>
           </button>
-          <label><span data-zh="译文">To</span><select id="to"></select></label>
+          <label>
+            <span data-zh="译文">To</span>
+            <span class="choice">
+              <bdi id="toName" aria-hidden="true"></bdi>
+              <select id="to"></select>
+            </span>
+          </label>
         </div>
         <button id="lookup" hidden class="primary" data-zh="只翻译选中文字">Translate just the selection</button>
         <div class="option">
@@ -66,9 +78,21 @@
       <div id="azureCount"></div>
       <div id="azurePreview" dir="auto" tabindex="0" aria-labelledby="azureCount"></div>
       <div class="pair">
-        <label><span data-zh="原文">From</span><select id="azureFrom"></select></label>
+        <label>
+          <span data-zh="原文">From</span>
+          <span class="choice">
+            <bdi id="azureFromName" aria-hidden="true"></bdi>
+            <select id="azureFrom"></select>
+          </span>
+        </label>
         <span aria-hidden="true">→</span>
-        <label><span data-zh="译文">To</span><select id="azureTo"></select></label>
+        <label>
+          <span data-zh="译文">To</span>
+          <span class="choice">
+            <bdi id="azureToName" aria-hidden="true"></bdi>
+            <select id="azureTo"></select>
+          </span>
+        </label>
       </div>
       <label for="azureKey" data-zh="Azure Translator 单服务密钥（Global）">Azure Translator key · Global, single service</label>
       <input id="azureKey" type="password" maxlength="128" autocomplete="off" autocapitalize="none" spellcheck="false" dir="ltr">

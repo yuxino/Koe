@@ -28,13 +28,23 @@ module.exports = async function checkReader({ctx,page,url,extensionId,call,probe
       if (!doc?.getElementById(button)?.getClientRects().length) return false;
       return !expected || doc.getElementById("scope").value === expected;
     }, {button,expected}, {polling:60,timeout:5000});
-    const action = await panel.evaluate(button=>{
+    const {action,layout} = await panel.evaluate(button=>{
       const win=chrome.extension.getViews({type:"popup"})[0];
       const id=name=>win.document.getElementById(name);
-      const state=[id("from").value,id("to").value,id("scope").value];
+      const action=[id("from").value,id("to").value,id("scope").value];
+      const {documentElement,body}=win.document;
+      const layout={viewport:win.innerWidth,client:documentElement.clientWidth,
+        body:body.offsetWidth,content:body.scrollWidth,document:documentElement.scrollWidth};
       id(button).click();
-      return state;
+      return {action,layout};
     },button);
+    // A newly created headless action surface may still have a zero viewport.
+    // Check its intrinsic width even then, rather than skipping the popup.
+    const measuring=layout.viewport<160;
+    assert.equal(layout.body,measuring?392:Math.min(layout.client,392),JSON.stringify(layout));
+    assert.ok(layout.body>=280 && layout.content<=layout.body+1,JSON.stringify(layout));
+    if (!measuring) assert.ok(layout.document<=layout.client+1,JSON.stringify(layout));
+    console.log("PASS production toolbar layout",button,JSON.stringify(layout));
     if (expected) assert.deepEqual(action,["en","zh",expected]);
     if (button==="restore") {
       await panel.waitForFunction(() => {

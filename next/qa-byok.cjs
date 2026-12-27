@@ -53,7 +53,10 @@ function installMocks({origin,original,answer}) {
 }
 
 async function check(browser,locale,width) {
+  // Include a constrained 196 CSS px layout on the same 392 physical pixels.
+  // This exercises reflow at 2x density without changing browser preferences.
   const context = await browser.newContext({locale,viewport:{width,height:600},
+    deviceScaleFactor:width === 196 ? 2 : 1,
     offline:true,serviceWorkers:"block",colorScheme:width === 320 ? "dark" : "light"});
   const errors = [];
   await context.route("**/*", route => {
@@ -78,8 +81,37 @@ async function check(browser,locale,width) {
     assert.ok(await field("Status").isVisible());
   };
   const fits = async () => assert.deepEqual(await p.evaluate(() =>
-    [...document.querySelectorAll("html,body,main,button,#azurePreview,#azureResult")]
+    [...document.querySelectorAll("html,body,main,button,.pair,.choice,.option,#azurePreview,#azureResult")]
       .filter(el => el.scrollWidth > el.clientWidth+1).map(el => el.id || el.tagName)),[]);
+  // A native select can clip the selected value without causing page overflow.
+  // Exercise every choice in both directions, including long and RTL labels.
+  const checkPair = async (ids,count) => {
+    const problems = await p.evaluate(({ids,count}) => {
+      const issues = [];
+      for (const id of ids) {
+        const field = document.getElementById(id), value = document.getElementById(id+"Name");
+        const saved = field.value;
+        const choose = code => {
+          field.value = code;
+          field.dispatchEvent(new Event("change",{bubbles:true}));
+        };
+        if (field.options.length !== count || !field.labels.length || value.getAttribute("aria-hidden") !== "true") issues.push(id);
+        for (const option of field.options) {
+          choose(option.value);
+          const box = field.getBoundingClientRect(), text = value.getBoundingClientRect();
+          if (value.textContent !== option.label || !text.width || !text.height ||
+              value.scrollWidth > value.clientWidth+1 || value.scrollHeight > value.clientHeight+1 ||
+              text.top < box.top || text.bottom > box.bottom || text.left < box.left || text.right > box.right ||
+              (count === 39 && ["ar","he"].includes(option.value) && getComputedStyle(value).direction !== "rtl")) {
+            issues.push([id,option.value,option.label]);
+          }
+        }
+        choose(saved);
+      }
+      return issues;
+    }, {ids,count});
+    assert.deepEqual(problems,[],locale+" at "+width+"px");
+  };
   const open = async () => {
     await p.keyboard.press("Enter");
     await p.waitForFunction(() => !document.querySelector("#azureSend").disabled);
@@ -91,6 +123,28 @@ async function check(browser,locale,width) {
   await p.locator("#lookup").waitFor();
   assert.ok(await field("Panel").isHidden());
   await fits();
+  await checkPair(["from","to"],39);
+  if (width === 392) {
+    await p.evaluate(() => document.documentElement.style.zoom = "1.5");
+    await fits();
+    await checkPair(["from","to"],39);
+    await p.evaluate(() => document.documentElement.style.zoom = "");
+  }
+  await p.locator("#from").selectOption("id");
+  await p.locator("#to").selectOption("ar");
+  await p.locator("#from").focus();
+  await p.keyboard.press("Tab");
+  assert.equal(await p.evaluate(()=>document.activeElement.id),"swap");
+  await p.keyboard.press("Enter");
+  assert.equal(await p.locator("#fromName").textContent(),"العربية");
+  assert.equal(await p.locator("#toName").textContent(),"Bahasa Indonesia");
+  await p.keyboard.press("Tab");
+  assert.equal(await p.evaluate(()=>document.activeElement.id),"to");
+  await p.keyboard.press("ArrowDown");
+  assert.notEqual(await p.locator("#to").inputValue(),"id");
+  assert.equal(await p.locator("#toName").textContent(),await p.locator("#to").evaluate(el=>el.selectedOptions[0].label));
+  await p.locator("#from").selectOption("en");
+  await p.locator("#to").selectOption("zh");
   await field("Open").focus();
   await open();
   assert.equal(await field("Preview").textContent(),original);
@@ -103,6 +157,7 @@ async function check(browser,locale,width) {
   assert.match(await field("Send").innerText(),t(/charges may apply/,/可能收费/));
   assert.equal(await field("Send").getAttribute("aria-describedby"),"azureNotice");
   assert.equal(await field("Status").getAttribute("role"),"status");
+  await checkPair(["azureFrom","azureTo"],129);
   for (const name of ["From","To"]) {
     const options = await field(name).evaluate(el => [...el.options].map(o => [o.value,o.label.trim()]));
     assert.equal(options.length,129);
@@ -164,13 +219,13 @@ async function check(browser,locale,width) {
     [2,1,false,null]);
   assert.deepEqual(errors,[]);
   await context.close();
-  console.log("PASS offline Azure popup",locale,width,"keyboard, 129 languages, denial, cancel, plain text, save and revoke");
+  console.log("PASS offline popup",locale,width,"keyboard, all 39 native and 129 Azure labels, RTL, denial, cancel, plain text, save and revoke");
 }
 
 (async () => {
   const browser = await chromium.launch({headless:true,executablePath:process.env.CHROME_TEST || chromium.executablePath(),
     args:["--disable-background-networking","--disable-extensions","--host-resolver-rules=MAP * ~NOTFOUND"]});
   try {
-    for (const locale of ["en-US","zh-CN"]) for (const width of [320,342]) await check(browser,locale,width);
+    for (const locale of ["en-US","zh-CN"]) for (const width of [164,196,280,320,342,392]) await check(browser,locale,width);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -41,6 +41,8 @@
     }
   }
   function controls() {
+    $("azureFromName").textContent = source.options[source.selectedIndex]?.label || "";
+    $("azureToName").textContent = target.options[target.selectedIndex]?.label || "";
     for (const item of [source,target,key,remember,$("azureRefresh"),$("azureForget")]) {
       item.disabled = Boolean(task);
     }
