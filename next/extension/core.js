@@ -37,9 +37,50 @@
     }).filter(item => item.size > 0 && [...item.video.textTracks].some(isCaption));
     return candidates.sort((a,b) => Number(a.video.paused) - Number(b.video.paused) || b.size-a.size)[0]?.video || null;
   }
+  function visible(node) {
+    if (!node || node.isConnected===false || node.hidden) return false;
+    const box=node.getBoundingClientRect();
+    if (!(box.width>0 && box.height>0)) return false;
+    if (node.checkVisibility?.({opacityProperty:true,visibilityProperty:true})===false) return false;
+    const css=node.ownerDocument?.defaultView?.getComputedStyle?.(node);
+    return css?.visibility!=="hidden" && css?.visibility!=="collapse" &&
+      css?.display!=="none" && css?.opacity!=="0";
+  }
+
+  // Read the rendered player subtree only. No page globals, private player
+  // methods, network, cue HTML injection or document-wide subtitle selectors.
+  function renderedAdapter(root,video,kind,selector,problem) {
+    const names={youtube:"YouTube",videojs:"Video.js",plyr:"Plyr"};
+    function sample() {
+      const issue=problem();
+      if (issue) return {issue,text:"",nodes:[],top:null};
+      const nodes=[],lines=[];
+      let top=Infinity;
+      for (const node of root.querySelectorAll(selector)) {
+        if (!visible(node)) continue;
+        if (kind!=="youtube" && node.closest(".video-js,.plyr")!==root) continue;
+        if (node.closest?.('[aria-live="assertive"],.vjs-hidden,[hidden]')) continue;
+        if (node.querySelector?.('a,button,input,textarea,select,video,script,style,[hidden],[role="button"],[contenteditable]')) continue;
+        const line=(node.innerText ?? node.textContent ?? "").trim();
+        if (!line) continue;
+        nodes.push(node);
+        lines.push(line);
+        top=Math.min(top,node.getBoundingClientRect().top);
+      }
+      return {issue:null,nodes,text:lines.join(kind==="youtube"?" ":"\n"),top:nodes.length?top:null};
+    }
+    const track={
+      kind:"captions",label:names[kind]+" visible CC",language:"",mode:"showing",
+      get activeCues(){
+        const text=sample().text;
+        return text ? [{text}] : [];
+      },
+      addEventListener(){},removeEventListener(){}
+    };
+    return {root,video,kind,name:names[kind],track,sample,problem,captionTop:()=>sample().top};
+  }
+
   function youtubeAdapter(doc, hostname) {
-    // Only visible, already-rendered captions. No private player API, fetch,
-    // cookies, signatures, media requests, or access to hidden content.
     if (hostname !== "www.youtube.com" && hostname !== "youtube.com") return null;
     const player=doc.querySelector("#movie_player");
     const video=player?.querySelector("video");
@@ -52,27 +93,84 @@
       if (cc?.getAttribute?.("aria-pressed")==="false") return "off";
       return null;
     }
-    function visible(node) {
-      const r=node.getBoundingClientRect();
-      return r.width>0 && r.height>0 &&
-        node.checkVisibility?.({opacityProperty:true,visibilityProperty:true})!==false &&
-        node.ownerDocument.defaultView.getComputedStyle(node).visibility!=="hidden";
-    }
-    const segments=()=>problem()?[]:[...player.querySelectorAll(".ytp-caption-segment")].filter(visible);
-    const text=()=>segments().map(node=>node.textContent.trim()).filter(Boolean).join(" ");
-    const track={
-      kind:"captions",label:"YouTube visible CC",language:"",mode:"showing",
-      get activeCues(){
-        const sentence=text();
-        return sentence ? [{text:sentence,getCueAsHTML:()=>({textContent:sentence})}] : [];
-      },
-      addEventListener(){},removeEventListener(){}
-    };
-    return {video,track,problem,captionTop:()=> {
-      const nodes=segments();
-      return nodes.length?Math.min(...nodes.map(node=>node.getBoundingClientRect().top)):null;
-    }};
+    return renderedAdapter(player,video,"youtube",".ytp-caption-segment",problem);
   }
+
+  function customAdapter(video) {
+    const root=video.closest?.(".video-js,.plyr");
+    // A nested player or ambiguous ad/content pair is not safe to identify.
+    if (!root || root===video || root.querySelectorAll("video").length!==1) return null;
+    const plyr=root.classList.contains("plyr");
+    const selector=plyr?".plyr__captions .plyr__caption":".vjs-text-track-display .vjs-text-track-cue";
+    return renderedAdapter(root,video,plyr?"plyr":"videojs",selector,()=>{
+      if (root.matches(".vjs-ad-playing,.vjs-ad-loading,.plyr--ads-playing,.ad-showing,.ad-interrupting")) return "ad";
+      if (plyr && (!root.classList.contains("plyr--captions-active") ||
+          root.querySelector('[data-plyr="captions"]')?.getAttribute("aria-pressed")==="false")) return "off";
+      return null;
+    });
+  }
+
+  function captionSource(doc,hostname) {
+    const yt=youtubeAdapter(doc,hostname);
+    const view=doc.defaultView;
+    // Prefer a playing video in the viewport. Never merge two players' CC.
+    const videos=yt?[yt.video]:[...doc.querySelectorAll("video")];
+    const candidates=[];
+    for (const video of videos) {
+      if (!visible(video) || (doc.fullscreenElement && doc.fullscreenElement!==video &&
+          !doc.fullscreenElement.contains(video))) continue;
+      const r=video.getBoundingClientRect();
+      const left=r.left??0,top=r.top??0;
+      const area=Math.max(0,Math.min(left+r.width,view?.innerWidth??Infinity)-Math.max(0,left))*
+        Math.max(0,Math.min(top+r.height,view?.innerHeight??Infinity)-Math.max(0,top));
+      if (!area) continue;
+      candidates.push({video,area});
+    }
+    candidates.sort((a,b)=>Number(a.video.paused)-Number(b.video.paused)||b.area-a.area);
+    for (const {video} of candidates) {
+      const player=yt || customAdapter(video);
+      const tracks=[...video.textTracks].filter(isCaption);
+      const sample=player?.sample();
+      const usingDOM=!!sample?.text || (!!yt && !tracks.length);
+      if (!usingDOM && !tracks.length) continue;
+      // A player with an emulated caption UI may maintain hidden TextTracks
+      // for its own rendering. Those are not a request to enable CC.
+      if (!yt && player && !usingDOM &&
+          (!tracks.some(t=>t.mode==="showing") || sample.issue)) continue;
+      return {video,player,rendered:usingDOM?player:null};
+    }
+    return null;
+  }
+
+  // Hide only the exact cue elements whose text was just painted by Koe.
+  // Each effect expires even if the extension stops running. Canceling it
+  // exposes the current site style, including edits made during playback.
+  function captionCover() {
+    const effects=[];
+    function release() {
+      for (const effect of effects.splice(0)) {
+        try { effect.cancel(); } catch { /* the effect also expires */ }
+      }
+    }
+    function cover(nodes) {
+      release();
+      if (!nodes.length) return false;
+      try {
+        for (const node of nodes) {
+          if (!visible(node) || !node.animate) {release();return false;}
+          const effect=node.animate([{opacity:0},{opacity:0}],{duration:450,fill:"none"});
+          effects.push(effect);
+          effect.currentTime=0;
+          if (node.ownerDocument.defaultView.getComputedStyle(node).opacity!=="0") {
+            release();return false;
+          }
+        }
+        return true;
+      } catch {release();return false;}
+    }
+    return {cover,release};
+  }
+
   function cueText(track) {
     const cues=track?.activeCues;
     if (!cues) return "";
@@ -185,7 +283,7 @@
     };
   }
   // Versioned global shared only within the extension's isolated world.
-  const api={languages,language,isCaption,trackLabel,chooseVideo,youtubeAdapter,cueText,setHidden,setMode,createLocalTranslator,packNotice,packProgress};
+  const api={languages,language,isCaption,trackLabel,chooseVideo,youtubeAdapter,captionSource,captionCover,visible,cueText,setHidden,setMode,createLocalTranslator,packNotice,packProgress};
   globalThis.KoeNativeCore=Object.freeze(api);
   if (typeof module !== "undefined") module.exports=api;
 })();

@@ -4,22 +4,35 @@
   const C=globalThis.KoeNativeCore;
   const zh=/^zh(?:-|$)/i.test(navigator.language);
   const t=(en,cn)=>zh?cn:en;
-  const player=C.youtubeAdapter(document,location.hostname);
-  const watchKey=()=>player && [location.pathname,new URLSearchParams(location.search).get("v")].join(":");
+  const choice=C.captionSource(document,location.hostname);
+  if (!choice) return {ok:false,reason:t("No visible video with accessible subtitles. Open the video page and turn on captions first.","没找到可读取的字幕。请在视频原网页打开字幕后重试。")};
+  const {video,player,rendered}=choice;
+  const youtube=player?.kind==="youtube";
+  function watchKey() {
+    const query=new URLSearchParams(location.search);
+    const keys=youtube?["v"]:["v","video","episode","id"];
+    return [location.pathname,...keys.map(name=>query.get(name))].join(":");
+  }
   const initialWatch=watchKey();
-  const nativeVideo=C.chooseVideo(player?[player.video]:document.querySelectorAll("video"));
-  const youtube=nativeVideo ? null : player;
-  const video=nativeVideo || youtube?.video;
-  if (!video) return {ok:false,reason:t("No visible video with accessible subtitles. Open the video page and turn on captions first.","没找到可读取的字幕。请在视频原网页打开字幕后重试。")};
+  let initialMedia=video.currentSrc;
+  const initialSrc=video.getAttribute?.("src");
+  const initialObject=video.srcObject;
+  let emptied=false;
+  function sameMedia() {
+    return !emptied && watchKey()===initialWatch &&
+      (!initialMedia || video.currentSrc===initialMedia) &&
+      video.getAttribute?.("src")===initialSrc && video.srcObject===initialObject;
+  }
+  const cover=C.captionCover();
   const problems={
-    ad:t("Wait for the YouTube ad to finish, then reopen Koe.","等 YouTube 广告结束后再打开 Koe。"),
-    missing:t("YouTube captions are unavailable here. Try another video.","此视频暂时没有可用的 YouTube 字幕。请换一个视频试试。"),
-    off:t("Turn on CC in YouTube, then reopen Koe.","请先打开 YouTube 的 CC 字幕，再打开 Koe。")
+    ad:t("Captions paused during the ad.","广告期间暂停字幕。"),
+    missing:t("Captions are unavailable right now.","暂时没有可用的字幕。"),
+    off:t("Turn on CC in the player to resume.","请在播放器中打开 CC 字幕以继续。")
   };
   const problem=player?.problem();
-  if (problem==="ad" || (youtube && problem)) return {ok:false,reason:problems[problem]};
-  const tracks=youtube?[youtube.track]:[...video.textTracks].filter(C.isCaption);
-  if (!tracks.length) return {ok:false,reason:t("No accessible subtitle track. Koe does not transcribe audio.","没有可读取的字幕轨。Koe 不录音转写。")};
+  if (problem==="ad" || (rendered && problem)) return {ok:false,reason:problems[problem]};
+  const tracks=rendered?[rendered.track]:[...video.textTracks].filter(C.isCaption);
+  const initialTracks=new Set([...video.textTracks].filter(C.isCaption));
 
   // Build nodes directly so pages enforcing Trusted Types can display the panel.
   const host=document.createElement("div");
@@ -39,6 +52,7 @@
 label{display:block;margin:10px 0 4px;color:#dad4e6}
 select,button{font:inherit;border:1px solid #ffffff36;color:inherit;background:#312d42;border-radius:8px;padding:7px;box-sizing:border-box;cursor:pointer}
 select{width:100%}button:focus-visible,select:focus-visible{outline:2px solid #c0adff;outline-offset:2px}.close{padding:1px 7px;background:transparent;font-size:18px}
+.replace{display:flex;align-items:center;gap:7px;cursor:pointer}.replace input{margin:0;accent-color:#ae93ed}
 .primary{margin-top:12px;width:100%;background:#c9b5ff;color:#201634;font-weight:650;border:none}
 :disabled{opacity:.58;cursor:default}
 .status,.notice{color:#e2daef;font-size:12px;margin-top:9px}
@@ -76,10 +90,16 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   }
   tracks.forEach(addChoice);
   source.value=String(Math.max(0,tracks.findIndex(track=>track.mode==="showing")));
-  source.parentNode.hidden=!!youtube;
+  source.parentNode.hidden=!!rendered;
   target.parentNode.hidden=tracks.length<2;
-  const from=select("from",youtube?t("YouTube CC language","YouTube CC 字幕语言"):t("Original language","原文语言"),[["",t("Choose a language","选择语言")],...languages]);
+  const from=select("from",rendered?t(rendered.name+" CC language",rendered.name+" CC 字幕语言"):t("Original language","原文语言"),[["",t("Choose a language","选择语言")],...languages]);
   const local=select("local",t("Translate on this device","本地翻译"),[["",t("Off","关闭")],...languages]);
+  // Existing native rendering keeps its original default. For player-drawn
+  // captions, translation alone never authorizes replacing the site's CC.
+  const replacement=add(panel,"label",{class:"replace"});
+  const replace=add(replacement,"input",{type:"checkbox",id:"replace-cc"});
+  replace.checked=!rendered;
+  add(replacement,"span",{},t("Show original captions in Koe","用 Koe 显示原字幕"));
   const switchRow=add(panel,"div");
   const shortcut=/Mac/.test(navigator.platform)?"⌥ L":"Alt + L";
   const toggle=add(switchRow,"button",{id:"toggle","aria-keyshortcuts":"Alt+L"});
@@ -105,7 +125,7 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     activation:t("Click again to allow the browser to start translation.","请再点一次，让浏览器启动本地翻译。"),
     start:t("Translation didn’t start. Retry or keep watching with the original captions.","翻译未启动。可以重试，或继续看原字幕。")
   };
-  let restore=[],cleanup=[],active=true,isLocal=false,isPreparing=false,frame=0,revision=0;
+  let cleanup=[],active=true,isLocal=false,isPreparing=false,frame=0,revision=0;
   let latestOriginal="",latestTranslation="",translationBusy=false,generation=0,attemptedRevision=-1;
   let nativeOnly=false,checking=false,packState=null,slowTimer,originalOnly=false;
   function clearSlow() {
@@ -146,6 +166,7 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     panel.hidden=collapsed;
     reopen.hidden=!collapsed;
     (collapsed?mini:switchRow).append(toggle);
+    refresh();
   }
   function switchCaptions() {
     if (!stillWatching() || toggle.hidden) return;
@@ -177,6 +198,7 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     translate.disabled=false; translate.textContent=startLabel;
   }
   function failure(error) {
+    if (replace.checked) {replace.checked=false;refresh();}
     status.textContent=errors[error.code] || errors.start;
     translate.disabled=["same","unavailable","unsupported","invalid"].includes(error.code);
     translate.hidden=translate.disabled;
@@ -188,7 +210,7 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     translate.textContent=startLabel;
     translate.hidden=!local.value;
     if (!local.value) {
-      status.textContent=youtube?t("Only visible YouTube captions are translated.","只翻译 YouTube 正在显示的字幕。"):t("Uses existing captions. No audio capture.","只读现有字幕，不录音。");
+      status.textContent=rendered?t("Only visible player captions are translated.","只翻译播放器正在显示的字幕。"):t("Uses existing captions. No audio capture.","只读现有字幕，不录音。");
       return;
     }
     if (!sourceLanguage()) {failure({code:"invalid"});return;}
@@ -210,16 +232,53 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
       if (active&&generation===current) failure(error);
     } finally { if (generation===current) {clearSlow();checking=false;} }
   }
-  function restoreTracks(){restore.splice(0).reverse().forEach(fn=>fn());}
-  function applyModes() {
-    restoreTracks();
-    if (youtube) return;
+  // Own only modes changed by this session. A manual CC change wins,
+  // including when it occurs between a seek and the next animation frame.
+  const held=new Map(),expectedModes=new Map();
+  function changedByPlayer(){
+    return !rendered && tracks.some(track=>expectedModes.has(track) && expectedModes.get(track)!==track.mode);
+  }
+  function restoreTracks(){
+    // A site may only turn off *showing* tracks before selecting another.
+    // Our old original is hidden, so comparing that track alone would bring
+    // two languages back. Snapshot the entire selection before any writes.
+    if (sameMedia() && held.size) {
+      const live=new Set([...video.textTracks].filter(C.isCaption));
+      const changedSelection=[...live].some(track=>{
+        if (track.mode==="showing") return expectedModes.get(track)!=="showing";
+        return track.mode==="disabled" && initialTracks.has(track) &&
+          held.get(track)?.before==="showing";
+      });
+      for (const [track,{before,after}] of held) {
+        if (!live.has(track) || track.mode!==after || (changedSelection && before==="showing")) continue;
+        track.mode=before;
+      }
+    }
+    held.clear();expectedModes.clear();
+  }
+  function applyModes(painted=false,hasCue=false) {
+    if (rendered) return;
+    if (!sameMedia() || changedByPlayer()) {stop();return;}
     const first=selected(source),secondTrack=selected(target);
-    const visible=tracks.filter(track=>track.mode==="showing");
     const pip=document.pictureInPictureElement===video;
-    for (const track of new Set([first,secondTrack,...visible].filter(Boolean))) {
-      const native=nativeOnly && (track===first || (!pip && !originalOnly && track===secondTrack));
-      restore.push(C.setMode(track,native?"showing":"hidden"));
+    const paused=!nativeOnly && suspended();
+    const hasDefault=tracks.some(track=>(held.get(track)?.before ?? track.mode)==="showing");
+    for (const track of tracks) {
+      const before=held.get(track)?.before ?? track.mode;
+      let next=before;
+      if (nativeOnly) {
+        if (track===first || (!pip && !originalOnly && track===secondTrack)) next="showing";
+        else if (track===secondTrack || before==="showing") next="hidden";
+      } else if (!paused) {
+        if (painted && (track===first || track===secondTrack || before==="showing")) next="hidden";
+        else if (track===first && !hasDefault && hasCue && replace.checked) next="showing";
+        // A disabled track must be enabled to obtain its first active cue.
+        else if ((track===first || track===secondTrack) && before==="disabled") next="hidden";
+      }
+      if (track.mode!==next) track.mode=next;
+      if (before===next) held.delete(track);
+      else held.set(track,{before,after:next});
+      expectedModes.set(track,next);
     }
   }
   function applyTracks() {
@@ -228,13 +287,22 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     resetTranslation();
     for (const option of target.options) option.disabled=option.value===source.value;
     from.parentNode.hidden=!!C.language(selected(source)?.language);
-    applyModes(); checkPack(); tick();
+    if (nativeOnly) applyModes();
+    checkPack();refresh();
   }
   function stillWatching() {
-    if (active && (!video.isConnected || watchKey()!==initialWatch)) stop();
+    initialMedia ||= video.currentSrc;
+    if (active && (!video.isConnected || host.isConnected===false || !sameMedia() ||
+        player?.root.contains?.(video)===false ||
+        (player && !youtube && player.root.querySelectorAll("video").length!==1) ||
+        changedByPlayer())) stop();
     return active;
   }
-  function suspended() { return document.hidden || video.seeking || player?.problem()==="ad"; }
+  function suspended() {
+    return document.hidden || video.seeking || !!player?.problem() ||
+      (document.fullscreenElement && !document.fullscreenElement.contains(video)) ||
+      !C.visible(video);
+  }
   // YouTube may keep the previous CC nodes through seeked and the first
   // visible frame. A different line can be used immediately. If a seek
   // stayed within the same line, allow it again after a short visible wait.
@@ -243,9 +311,9 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     waitingForCC=!!lastCC;
     unchangedSince=null;
   }
-  function readOriginal() {
-    const current=C.cueText(selected(source));
-    if (!youtube) return current;
+  function readOriginal(sample) {
+    const current=sample?sample.text:C.cueText(selected(source));
+    if (!rendered) return current;
     // A blank between lines can also arrive just before the seeking event.
     if (!current) {
       unchangedSince=null;
@@ -259,34 +327,70 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     lastCC=current;
     return current;
   }
+  // Refuse takeover when even a real text line would be hidden, clipped
+  // out of the video, or under our controls. Keep translation above site CC.
+  function canPaint() {
+    if (caption.hidden || original.hidden || !C.visible(original)) return false;
+    const r=original.getBoundingClientRect(),v=video.getBoundingClientRect();
+    const x=r.left+r.width/2,y=r.top+r.height/2;
+    if (x<0 || y<0 || x>=window.innerWidth || y>=innerHeight ||
+        r.top<v.top-1 || r.bottom>v.bottom+1 || x<v.left || x>v.left+v.width) return false;
+    const control=panel.hidden?mini:panel;
+    if (control.getClientRects?.().length) {
+      const box=control.getBoundingClientRect();
+      if (r.left<box.right && r.right>box.left && r.top<box.bottom && r.bottom>box.top) return false;
+    }
+    if (!document.elementFromPoint) return true;
+    const hit=document.elementFromPoint(x,y);
+    return hit===video || !!(hit && player?.root.contains?.(hit));
+  }
+  function paint(current,sample) {
+    const requested=!!current && replace.checked;
+    show(original,requested?current:"");
+    let painted=requested && canPaint();
+    if (painted && rendered) painted=cover.cover(sample.nodes);
+    if (!painted) {
+      show(original,"");
+      if (Number.isFinite(sample?.top)) setTop(Math.max(video.getBoundingClientRect().top+48,sample.top-8));
+      else if (current) setTop(Math.max(video.getBoundingClientRect().top+48,baseTop-50));
+    }
+    if (!rendered) applyModes(painted,!!current);
+    const issue=sample ? sample.issue : player?.problem();
+    show(notice,problems[issue] || (requested && !painted ?
+      t("The player is showing the original captions.","当前由播放器显示原字幕。"):""));
+  }
   function tick() {
     if (!stillWatching() || nativeOnly) return;
+    // Cancel before sampling. A caption hidden by the site must not be
+    // mistaken for our own effect. Read, lay out and cover in the same turn.
+    cover.release();
+    // If a custom renderer has appeared over a native track, return
+    // ownership to it. A new toolbar action can choose that renderer.
+    if (player && !rendered && player.sample().text) {stop();return;}
     const pausedCaptions=suspended();
-    const current=pausedCaptions?"":readOriginal();
-    show(original,youtube?"":current);
-    if (!isLocal) {show(second,pausedCaptions||originalOnly?"":C.cueText(selected(target)));return;}
+    const sample=!pausedCaptions && rendered ? rendered.sample() : null;
+    const current=pausedCaptions?"":readOriginal(sample);
     if (latestOriginal!==current) {latestOriginal=current; latestTranslation=""; revision++;}
-    if (originalOnly) {show(second,"");return;}
-    show(second,latestTranslation);
-    if (!current||latestTranslation||translationBusy||attemptedRevision===revision) return;
+    show(second,pausedCaptions || originalOnly ? "" : isLocal?latestTranslation:C.cueText(selected(target)));
+    setTop(baseTop);
+    paint(current,sample);
+    if (!isLocal || originalOnly || !current || latestTranslation || translationBusy || attemptedRevision===revision) return;
     const expected=revision,session=generation;
     translationBusy=true; attemptedRevision=expected;
-    // A seek or CC toggle may precede our next animation frame. Check the
-    // visible cue again before displaying either a result or an error.
+    // A seek, ad or CC toggle can precede both a model reply and the next poll.
     function stillCurrent() {
-      if (!stillWatching() || session!==generation || expected!==revision) return false;
-      if (!suspended() && C.cueText(selected(source))===current) return true;
+      if (!stillWatching() || nativeOnly || session!==generation || expected!==revision) return false;
       tick();
-      return false;
+      return active && session===generation && expected===revision && latestOriginal===current;
     }
     translator.translate(current).then(result=>{
       if (stillCurrent()) {
         if (!result) throw new Error("Empty caption translation");
-        latestTranslation=result; show(second,result);
+        latestTranslation=result;tick();
       }
     }).catch(()=>{
       if (stillCurrent()) {
-        resetTranslation(); failure({code:"start"}); tick();
+        resetTranslation();failure({code:"start"});tick();
       }
     }).finally(()=>{
       if (session===generation) {
@@ -294,6 +398,10 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
         if (expected!==revision) tick();
       }
     });
+  }
+  let baseTop=0;
+  function setTop(top) {
+    if (caption.style.top!==top+"px") caption.style.top=top+"px";
   }
   let lastPosition="",lastPoll=-Infinity;
   function position() {
@@ -313,9 +421,8 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     }
     lastPoll=performance.now();
     const bounds=video.getBoundingClientRect();
-    const nativeTop=youtube?.captionTop();
-    const bottom=Number.isFinite(nativeTop)?nativeTop-8:bounds.bottom-Math.max(54,bounds.height*.12);
-    const top=Math.max(bounds.top+48,bottom);
+    const bottom=bounds.bottom-Math.max(54,bounds.height*.12);
+    const top=baseTop=Math.max(bounds.top+48,bottom);
     // A narrow window often has space below the video but none beside it.
     const below=window.innerWidth<=600 && bounds.bottom>0 && innerHeight-bounds.bottom>=350;
     const panelTop=below?bounds.bottom+12:16;
@@ -327,13 +434,10 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
       caption.style.left=bounds.left+"px";caption.style.width=bounds.width+"px";caption.style.top=top+"px";
     }
     caption.hidden=!bounds.width||!bounds.height||bounds.bottom<=0||bounds.top>=innerHeight;
-    if (player) {
-      const issue=player.problem();
-      show(notice,youtube||issue==="ad"?problems[issue]||"":"");
-    }
     tick();
   }
   function mount() {
+    cover.release();
     const full=document.fullscreenElement;
     const pip=document.pictureInPictureElement===video;
     const container=full&&full!==video&&full.contains(video)?full:document.documentElement;
@@ -344,14 +448,31 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     revision++; attemptedRevision=-1;
     caption.hidden=nativeOnly;
     show(notice,pip?t("In PiP, the browser may hide captions. Return here for both lines.","画中画可能不显示字幕。回到本页可继续看双语字幕。"):"");
-    applyModes(); refresh();
+    if (nativeOnly) applyModes(); else refresh();
   }
   function stop() {
     if (!active) return;
-    active=false; revision++; resetTranslation(); cancelAnimationFrame(frame);
+    active=false; cover.release(); revision++; resetTranslation(); cancelAnimationFrame(frame);
     cleanup.splice(0).forEach(fn=>fn()); restoreTracks();
     host.remove();
     if (globalThis.KoeNativeSession?.stop===stop) delete globalThis.KoeNativeSession;
+  }
+  listen(replace,"change",refresh);
+  listen(video.textTracks,"change",()=>{if (changedByPlayer()) stop();});
+  if (player && typeof MutationObserver==="function") {
+    // Observe only the selected player. Cue replacement, CC toggles and
+    // ads must release the previous line before the next paint.
+    const relevant=".ytp-caption-window-container,.caption-window,.ytp-caption-segment,.ytp-subtitles-button,.plyr__captions,.vjs-text-track-display,[data-plyr=captions]";
+    const observer=new MutationObserver(changes=>{
+      if (changes.some(change=>{
+        const el=change.target.nodeType===1?change.target:change.target.parentElement;
+        return el===player.root || el?.closest(relevant) ||
+          [...change.addedNodes,...change.removedNodes].some(node=>node.matches?.(relevant) || node.querySelector?.(relevant));
+      })) refresh();
+    });
+    observer.observe(player.root,{subtree:true,childList:true,characterData:true,attributes:true,
+      attributeFilter:["class","style","hidden","aria-pressed","aria-disabled","disabled"]});
+    cleanup.push(()=>observer.disconnect());
   }
   listen(source,"change",()=>{from.value="";applyTracks();});
   listen(target,"change",()=>{local.value="";applyTracks();});
@@ -376,18 +497,19 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     refresh();
   });
   listen(window,"focus",refresh);
-  if (youtube) listen(video,"timeupdate",poll);
+  if (player) listen(video,"timeupdate",poll);
+  listen(window,"popstate",refresh);
   listen(window,"pagehide",stop);
   listen(video,"enterpictureinpicture",mount);
   listen(video,"leavepictureinpicture",mount);
   listen(video,"seeking",()=>{waitForNewCC();tick();});
   listen(video,"seeked",tick);
-  listen(video,"emptied",stop);
+  listen(video,"emptied",()=>{emptied=true;stop();});
   for (const track of tracks) listen(track,"cuechange",tick);
   listen(video.textTracks,"removetrack",event=>{if (tracks.includes(event.track)) stop();});
   listen(video.textTracks,"addtrack",({track})=>{
     if (!C.isCaption(track) || tracks.includes(track)) return;
-    if (youtube) {
+    if (rendered) {
       status.textContent=t("Captions changed. Reopen Koe to refresh the list.","字幕轨有变化，重新打开 Koe 可刷新列表。");
       return;
     }
@@ -396,7 +518,7 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
     tracks.push(track);
     target.parentNode.hidden=false;
     listen(track,"cuechange",tick);
-    if (track.mode==="showing") restore.push(C.setHidden(track));
+    if (nativeOnly) applyModes(); else refresh();
   });
   listen(translate,"click",async()=>{
     if (isPreparing||isLocal) {
@@ -422,7 +544,7 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
       },packState!=="available");
       if (!active||session!==generation||!ready) return;
       clearSlow();
-      target.value=""; applyModes();
+      target.value=""; if (nativeOnly) applyModes();
       packState="available"; isLocal=true; isPreparing=false; revision++;
       updateToggle();
       status.textContent=t("Local translation ready. Captions stay on this device.","本地翻译已开启，字幕只在本机处理。");
@@ -438,9 +560,13 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   });
   globalThis.KoeNativeSession={stop,show(){
     // A visible-CC session needs a fresh native adapter from the popup.
-    if (youtube && [...video.textTracks].some(C.isCaption)) return false;
+    if (!stillWatching()) return false;
+    if (rendered && [...video.textTracks].some(track=>C.isCaption(track) && !initialTracks.has(track))) return false;
+    cover.release();
+    const candidate=C.captionSource(document,location.hostname);
+    if (candidate && candidate.video!==video) {stop();return false;}
     fold(false);return true;
   }};
   mount();applyTracks();position();
-  return {ok:true,tracks:tracks.length,adapter:youtube?"youtube-visible-cc":"native-texttrack"};
+  return {ok:true,tracks:tracks.length,adapter:rendered?rendered.kind+"-visible-cc":"native-texttrack"};
 })();
