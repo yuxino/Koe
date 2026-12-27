@@ -410,18 +410,12 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
       const changedSelection=[...live].some(track=>{
         if (track.mode==="showing") return expectedModes.get(track)!=="showing";
         return track.mode==="disabled" &&
-          ((initialTracks.has(track) && held.get(track)?.before==="showing") ||
-            expectedModes.get(track)==="showing");
+          (held.get(track)?.before==="showing" || expectedModes.get(track)==="showing");
       });
-      // An asynchronously added default can be hidden while Koe is active.
-      // If the site leaves that choice intact, restore it without reviving
-      // the previous default. A later explicit CC choice still takes priority.
-      const newDefault=[...live].some(track=>!initialTracks.has(track) &&
-        held.get(track)?.before==="showing" && held.get(track).after===track.mode);
       for (const [track,{before,after,binding}] of held) {
         if (!live.has(track) || track.mode!==after) continue;
         if (!retained(track,binding,unchanged)) continue;
-        if (before==="showing" && (changedSelection || (newDefault && initialTracks.has(track)))) continue;
+        if (before==="showing" && changedSelection) continue;
         track.mode=before;
       }
     }
@@ -759,11 +753,20 @@ kbd{font:500 12px system-ui;color:#dfd0ff;border:1px solid #c0adff66;border-radi
   for (const track of tracks) listen(track,"cuechange",tick);
   listen(video.textTracks,"removetrack",event=>{if (tracks.includes(event.track)) stop();});
   listen(video.textTracks,"addtrack",({track})=>{
-    if (!C.isCaption(track) || tracks.includes(track)) return;
+    // addtrack is queued, so a temporary <track> may already be gone.
+    if (!C.isCaption(track) || tracks.includes(track) || ![...video.textTracks].includes(track)) return;
     if (pipPair?.reloaded && track.mode==="showing") return endReload();
     if (rendered) {
       status.textContent=t("Captions changed. Reopen Koe to refresh the list.","字幕轨有变化，重新打开 Koe 可刷新列表。");
       return;
+    }
+    // A player selecting a new language may turn off only showing tracks.
+    // Retire the defaults we hid on its behalf now, before a cue gap or
+    // Stop can bring them back. Keep observing subsequent player changes.
+    if (track.mode==="showing") {
+      for (const [old,{before,after}] of held) {
+        if (before==="showing" && after==="hidden" && old.mode===after) held.delete(old);
+      }
     }
     // Append instead of renumbering the current selections or resetting translation.
     addChoice(track,tracks.length);

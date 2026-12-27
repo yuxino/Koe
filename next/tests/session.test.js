@@ -230,7 +230,8 @@ test("reopening from the popup offers late native tracks without losing selectio
   assert.deepEqual(nativeTracks.map(t=>t.mode), ["hidden","hidden","hidden"]);
   lateDefault.mode = "disabled"; // The player changed its mind after Koe hid this track.
   page.KoeNativeSession.stop();
-  assert.deepEqual(nativeTracks.map(t=>t.mode), ["showing","disabled","disabled"]);
+  // Turning off the newly selected language must not re-enable English.
+  assert.deepEqual(nativeTracks.map(t=>t.mode), ["hidden","disabled","disabled"]);
   assert.equal(page.KoeNativeSession, undefined);
 });
 

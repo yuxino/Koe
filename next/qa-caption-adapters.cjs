@@ -27,8 +27,9 @@ async function fixture(browser,kind="native") {
     video.pause();
     if (!video.videoWidth || !(video.currentTime>0)) throw Error("Video did not play");
     const state=window.qa={root,video,clip};
-    if (kind==="native") {
+    if (kind==="native" || kind==="single") {
       for(const [lang,text] of [["en","English line"],["ja","日本語の字幕"]]){
+        if (kind==="single" && lang!=="en") continue;
         const track=video.addTextTrack("captions",lang,lang);
         track.mode=lang==="en"?"showing":"disabled";
         track.addCue(new VTTCue(0,5.9,text));
@@ -60,7 +61,7 @@ async function fixture(browser,kind="native") {
       return result;
     };
   },{kind,movie});
-  if(kind==="native") await page.waitForFunction(()=>qa.en.activeCues?.length===1);
+  if(kind==="native" || kind==="single") await page.waitForFunction(()=>qa.en.activeCues?.length===1);
   await page.evaluate(core);
   return page;
 }
@@ -120,6 +121,42 @@ async function native(browser) {
       console.log("PASS native",scenario);
     }
   } finally {await page.close();}
+}
+
+async function dynamicSelection(browser) {
+  for (const action of ["off","switch"]) {
+    for (const enabled of [false,true]) {
+      const page=await fixture(browser,"single");
+      try {
+        if (enabled) await start(page);
+        const select=async lang=>{
+          await page.evaluate(lang=>{
+            // Sites may only see and deselect showing tracks. Koe has
+            // already hidden those defaults when its replacement is visible.
+            for (const t of qa.video.textTracks) if (t.mode==="showing") t.mode="disabled";
+            qa.current=qa.video.addTextTrack("captions",lang,lang);
+            qa.current.addCue(new VTTCue(0,5.9,"Current "+lang));
+            qa.current.mode="showing";
+          },lang);
+          // Let the actual browser deliver addtrack before the next choice.
+          await page.waitForFunction(mode=>qa.current.mode===mode &&
+            qa.current.activeCues?.length===1,enabled?"hidden":"showing");
+        };
+        await select("de");
+        if (action==="switch") await select("it");
+        else {
+          await page.evaluate(()=>{qa.current.mode="disabled";});
+          await page.waitForFunction(()=>!window.KoeNativeSession);
+        }
+        const showing=await page.evaluate(()=>{
+          window.KoeNativeSession?.stop();
+          return [...qa.video.textTracks].filter(t=>t.mode==="showing").map(t=>t.language);
+        });
+        assert.deepEqual(showing,action==="off"?[]:["it"]);
+        console.log("PASS dynamic selection",action,enabled?"Koe":"control");
+      } finally {await page.close();}
+    }
+  }
 }
 
 async function presentation(browser) {
@@ -233,6 +270,7 @@ async function rendered(browser,kind) {
   const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_TEST || chromium.executablePath()});
   try {
     await native(browser);
+    await dynamicSelection(browser);
     await presentation(browser);
     for(const kind of ["videojs","plyr"]) await rendered(browser,kind);
   } finally {await browser.close();}

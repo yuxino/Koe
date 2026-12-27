@@ -665,6 +665,18 @@ test("a new showing language before its addtrack event also wins",()=>{
   assert.deepEqual(available.map(t=>t.mode),["hidden","showing"]);
 });
 
+test("a queued addtrack for a track already removed cannot replace the original",()=>{
+  const en=track("en"),s=setup("native",[en]);
+  const removed=track("de");
+  for (const type of ["addtrack","removetrack"]) {
+    s.video.textTracks.dispatchEvent(Object.assign(new Event(type),{track:removed}));
+  }
+  assert.ok(s.page.KoeNativeSession);
+  assert.equal(s.controls.source.options.length,1);
+  s.stop();
+  assert.equal(en.mode,"showing");
+});
+
 test("a new showing language still wins after the addtrack callback",()=>{
   const en=track("en"),available=[en];
   const s=setup("native",available);
@@ -674,3 +686,34 @@ test("a new showing language still wins after the addtrack callback",()=>{
   s.stop();
   assert.deepEqual(available.map(t=>t.mode),["hidden","showing"]);
 });
+
+for (const action of ["off","switch","switch then off","existing choice"]) {
+  test("site selections supersede hidden defaults across a cue gap: "+action,()=>{
+    const en=track("en"),ja=track("ja"),available=[en,ja];
+    const s=setup("native",available);
+    const visible=()=>available.filter(t=>t.mode==="showing").map(t=>t.language);
+    function add(item) {
+      available.push(item);
+      s.video.textTracks.dispatchEvent(Object.assign(new Event("addtrack"),{track:item}));
+    }
+    function select(language) {
+      for (const t of available) if (t.mode==="showing") t.mode="disabled";
+      const next=track(language);
+      add(next);
+      return next;
+    }
+    let current=select("de");
+    if (action.startsWith("switch")) current=select("it");
+    add(track("fr","disabled"));
+    assert.ok(s.page.KoeNativeSession);
+    en.activeCues=[];s.poll();
+    assert.deepEqual(visible(),[current.language]);
+    en.activeCues=[{text:"Back"}];s.poll();
+    assert.deepEqual(visible(),[]);
+    if (action.endsWith("off")) current.mode="disabled";
+    if (action==="existing choice") ja.mode="showing";
+    s.video.textTracks.dispatchEvent(new Event("change"));
+    s.stop();
+    assert.deepEqual(visible(),action==="existing choice"?["ja"]:action==="switch"?["it"]:[]);
+  });
+}
