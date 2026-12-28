@@ -231,6 +231,6 @@ async function check(browser,locale,width) {
   const browser = await chromium.launch({headless:true,executablePath:process.env.CHROME_TEST || chromium.executablePath(),
     args:["--disable-background-networking","--disable-extensions","--host-resolver-rules=MAP * ~NOTFOUND"]});
   try {
-    for (const locale of ["en-US","zh-CN"]) for (const width of [164,196,280,320,342,392]) await check(browser,locale,width);
+    for (const locale of ["en-US","zh-CN"]) for (const width of [159,164,196,280,320,342,392]) await check(browser,locale,width);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -69,9 +69,14 @@ function refresh() {
   stop.hidden = !captions && !current && !hasCard;
   lookup.hidden = !newSelection;
   start.textContent = captions ? t("Show subtitle settings","展开字幕设置") : t("Open subtitles on this tab","在当前页打开字幕");
-  translate.textContent = matches()
-    ? (current.ready && current.mode !== mode.value ? t("Apply reading mode","切换阅读模式") : t("Show reading controls","展开阅读工具"))
-    : (scope.value === "selection" ? t("Translate selected paragraphs","翻译选中段落") : t("Translate page","翻译网页"));
+  if (matches()) {
+    translate.textContent = current.ready && current.mode !== mode.value
+      ? t("Apply reading mode","切换阅读模式") : t("Show reading controls","展开阅读工具");
+  } else if (scope.value === "selection") {
+    translate.textContent = t("Translate selected paragraphs","翻译选中段落");
+  } else {
+    translate.textContent = scope.value === "page" ? t("Translate full page","翻译整页") : t("Translate main content","翻译正文");
+  }
 }
 const activeTab = async () => {
   const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
@@ -124,6 +129,8 @@ function inspectTab() {
     page, captions, video:!selection && !page && !captions && hasPlayer(document)};
 }
 
+// A slow tab probe can return while the reader is using a native picker.
+const choosing = () => [from,to,scope,mode,$("swap"),translate].includes(document.activeElement);
 async function inspect() {
   try {
     const target = await activeTab();
@@ -135,6 +142,7 @@ async function inspect() {
     hasCard = info.lookup;
     newSelection = info.selection;
     $("selection").hidden = !(info.selection || current?.scope === "selection");
+    if (choosing()) { refresh(); return; }
     if (current) {
       from.value = current.from;
       to.value = current.to;
@@ -145,14 +153,15 @@ async function inspect() {
       defaults(language(info.lang));
     }
     refresh();
-    showPage(current || info.selection || !(info.video || captions));
+    showPage(Boolean(current || info.selection || !(info.video || captions)));
     if (!current && !language(info.lang)) {
       const detected = await chrome.tabs.detectLanguage(target.tabId);
-      if (!interacted && language(detected)) defaults(language(detected));
+      if (!interacted && !choosing() && language(detected)) defaults(language(detected));
     }
   } catch { /* The user's chosen action reports any actual access failure. */ }
 }
 defaults("en");
+showPage(true);
 inspect();
 
 async function onTab(message, action) {

@@ -7,7 +7,7 @@
   const links = ":is(nav,aside,header,footer,[role=navigation],[role=menu],[role=toolbar],[role=tablist]) a";
   const block = [
     "p,h1,h2,h3,h4,h5,h6,li,dt,dd,blockquote,figcaption,caption,td,th,summary,div,section,article,main,address,header,footer,nav,aside,body,[role=heading],[role=paragraph]",
-    controls, links, ":is(header,nav,[role=banner],[role=navigation]) > :is(strong,span)",
+    "details,figure", controls, links, ":is(header,nav,[role=banner],[role=navigation]) > :is(strong,span)",
     ":is(span,a,strong,b,em,i,small,bdi,time)[lang]"
   ].join(",");
   const editable = [
@@ -29,14 +29,18 @@
   function canSee(el) {
     const visible = el.checkVisibility({opacityProperty:true, visibilityProperty:true, contentVisibilityAuto:true});
     const css = getComputedStyle(el);
-    if (!visible) return css.display === "contents" && css.visibility === "visible";
+    // A boxless paragraph borrows its parent's intersection, not permission
+    // to read through a hidden parent.
+    if (!visible) return css.display === "contents" && css.visibility === "visible" &&
+      !!el.parentElement && canSee(el.parentElement);
     // Many design systems put accessible labels in a one-pixel clipped box.
-    if ((css.clip !== "auto" || css.clipPath !== "none" || css.overflow === "hidden") &&
-        el.offsetWidth <= 1 && el.offsetHeight <= 1) return false;
+    const clipped = css.clip !== "auto" || css.clipPath !== "none";
+    if ((clipped || css.overflowX !== "visible") && el.offsetWidth <= 1) return false;
+    if ((clipped || css.overflowY !== "visible") && el.offsetHeight <= 1) return false;
     return true;
   }
   const isBlock = el => el.matches(block);
-  const isInline = el => !isBlock(el) && !el.matches("ol,ul,dl,table,details,figure,hr,br,fieldset,section");
+  const isInline = el => !isBlock(el) && !el.matches("ol,ul,dl,table,hr,br,fieldset");
 
   // A range can intersect a Text node at offset 0 or length without
   // selecting a single character of that paragraph.
@@ -118,8 +122,17 @@
     }
   }
 
-  function paragraphs(el, {from, to, selection, scope}) {
-    if (!el.isConnected || el.closest(rejectFor(scope)) || !canSee(el)) return [];
+  function paragraphs(el, {from, to, selection, scope}, observed) {
+    // An inline continuation can appear without changing its paragraph's
+    // intersection or text. Remember the visibility checks we already make.
+    function visible(node) {
+      const shown = canSee(node);
+      observed?.push([node,shown]);
+      return shown;
+    }
+    if (!el.isConnected || el.closest(rejectFor(scope)) || !visible(el)) return [];
+    // The summary is a separate block. Direct text belongs to the open body.
+    if (el.localName === "details" && !el.open) return [];
     const declared = el.closest("[lang]:not(html)")?.lang?.trim();
     const tag = language(declared);
     if (tag === to) return [];
@@ -164,13 +177,13 @@
       if (!isInline(node)) { flush(); return; }
       const preserve = node.matches("code,kbd,samp,var,sup.reference,sup:has(a[href^='#'])");
       const brand = node.matches("span[translate=no i],span.notranslate") && !node.children.length;
-      if ((preserve || brand) && !node.matches("[hidden],[inert],[aria-hidden=true i],[contenteditable],.sr-only,.visually-hidden") && canSee(node)) {
+      if ((preserve || brand) && !node.matches("[hidden],[inert],[aria-hidden=true i],[contenteditable],.sr-only,.visually-hidden") && visible(node)) {
         const text = node.innerText;
         const tag = brand ? "span" : node.localName === "sup" ? "sup" : "code";
         if (text) runs.push({text, literal:true, tag, nodes:[]});
         return;
       }
-      if (node.matches(excluded) || !canSee(node)) return;
+      if (node.matches(excluded) || !visible(node)) return;
       for (const child of node.childNodes) visit(child, node.localName === "a" ? node : anchor);
     }
     for (const node of el.childNodes) {
@@ -305,5 +318,5 @@
     sources.set(line,unit);
   }
 
-  globalThis.KoePageDOM = Object.freeze({block, excluded, roots, candidates, paragraphs, clear, show, anchorSelection, recoverCopies});
+  globalThis.KoePageDOM = Object.freeze({block, excluded, roots, candidates, paragraphs, canSee, clear, show, anchorSelection, recoverCopies});
 })();
