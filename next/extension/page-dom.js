@@ -29,18 +29,38 @@
   const navigation = "nav,aside,footer,[role=navigation],[role=contentinfo],[role=banner],body>header";
   const rejectFor = scope => scope === "page" ? excluded :
     [excluded,controls,scope === "article" ? navigation : ""].filter(Boolean).join(",");
-  function canSee(el) {
+  // IntersectionObserver also reports edge contact. A paragraph can have
+  // a full layout box and still be entirely behind a collapsed ancestor.
+  // Check the clip, not the window: prefetch and offscreen lines still work.
+  function insideClip(el) {
+    const clips = overflow => overflow === "hidden" || overflow === "clip";
+    let box;
+    for (let parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+      const css = getComputedStyle(parent);
+      if (css.overflow === "visible" || css.display === "contents" || css.display === "inline") continue;
+      if ((css.overflowY !== "visible" && !parent.clientHeight) ||
+          (css.overflowX !== "visible" && !parent.clientWidth)) return false;
+      // A scrolled-away line still belongs to a usable scroll container.
+      if (!clips(css.overflowX) && !clips(css.overflowY)) continue;
+      box ||= el.getBoundingClientRect();
+      const clip = parent.getBoundingClientRect();
+      if (clips(css.overflowY) && box.height && (box.top >= clip.bottom || box.bottom <= clip.top)) return false;
+      if (clips(css.overflowX) && box.width && (box.left >= clip.right || box.right <= clip.left)) return false;
+    }
+    return true;
+  }
+  function canSee(el, paragraph = false) {
     const visible = el.checkVisibility({opacityProperty:true, visibilityProperty:true, contentVisibilityAuto:true});
     const css = getComputedStyle(el);
     // A boxless paragraph borrows its parent's intersection, not permission
     // to read through a hidden parent.
     if (!visible) return css.display === "contents" && css.visibility === "visible" &&
-      !!el.parentElement && canSee(el.parentElement);
+      !!el.parentElement && canSee(el.parentElement, paragraph);
     // Many design systems put accessible labels in a one-pixel clipped box.
     const clipped = css.clip !== "auto" || css.clipPath !== "none";
     if ((clipped || css.overflowX !== "visible") && el.offsetWidth <= 1) return false;
     if ((clipped || css.overflowY !== "visible") && el.offsetHeight <= 1) return false;
-    return true;
+    return !paragraph || insideClip(el);
   }
   const isBlock = el => el.matches(block);
   const isInline = el => !isBlock(el) && !el.matches("ol,ul,dl,table,hr,br,fieldset");
@@ -129,7 +149,7 @@
     // An inline continuation can appear without changing its paragraph's
     // intersection or text. Remember the visibility checks we already make.
     function visible(node) {
-      const shown = canSee(node);
+      const shown = canSee(node, node === el);
       observed?.push([node,shown]);
       return shown;
     }

@@ -144,15 +144,19 @@
     }
 
     function visibilityChanged(entry) {
-      return entry.observed?.some(([node,shown]) => D.canSee(node) !== shown);
+      return entry.observed?.some(([node,shown]) => D.canSee(node, node === entry.el) !== shown);
     }
 
     function visibility(entry, record) {
-      const r = record.boundingClientRect;
+      const {boundingClientRect:r, rootBounds:root} = record;
+      // A shrinking ancestor can cut off a paragraph before transitionend.
+      // Recheck it on exit only if it is still inside the prefetch bounds.
+      const leavingInside = entry.near && !record.isIntersecting && root &&
+        r.bottom > root.top && r.top < root.bottom && r.right > root.left && r.left < root.right;
       // Expanding the only inline child can grow a zero-height paragraph
       // without crossing an intersection threshold. Watch its visibility too.
       entry.near = record.isIntersecting && r.width > 0;
-      if (entry.near && visibilityChanged(entry)) {
+      if ((entry.near || leavingInside) && visibilityChanged(entry)) {
         sync();
         if (entries.get(entry.el) !== entry) return;
         clear(entry);

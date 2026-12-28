@@ -721,6 +721,9 @@ async function disclosures(browser) {
       .clipped {display:inline-block;overflow:hidden}
       .fade {opacity:0;transition:opacity .08s linear}
       .open .fade {opacity:1}
+      .crop {height:0;overflow:hidden}
+      .open .crop {height:88px}
+      .slide {transition:height .08s linear}
     </style>
     <main class="closed">
       <p>Morning. <span class="more">Later train.</span></p>
@@ -738,21 +741,30 @@ async function disclosures(browser) {
         <span contenteditable="true">Draft</span>
       </details>
       <figure>Platform map<figcaption>Credit</figcaption></figure>
+      <div class="crop"><p style="margin:0">Flat notice.</p></div>
+      <div class="crop"><figure style="margin:0">Picture.</figure></div>
+      <div class="crop slide"><p>Animated notice.</p></div>
+      <div class="crop"><figure data-private style="margin:0">Private picture.</figure></div>
+      <div style="height:0;overflow:visible"><p style="margin:0">Outside the box.</p></div>
       <p style="overflow:hidden;height:0">Keep hidden</p>
       <p style="overflow-y:clip;height:0">Collapsed on one axis</p>
       <p style="overflow:auto;height:0">Empty scrollport</p>
       <p data-private>Private</p>
     </main>`);
-  const initial = ["Morning.","More","Platform map","Credit"].sort();
+  const initial = ["Morning.","More","Platform map","Credit","Outside the box."].sort();
   const expanded = ["Morning. Later train.","Bridge","Tickets","Shuttle","Departures","Notice",
     "More","North exit","South exit","Closed notice.","Hidden figure label.","Second summary","Schedule",
-    "Platform map","Credit"].sort();
+    "Platform map","Credit","Flat notice.","Picture.","Animated notice.","Outside the box."].sort();
   const expectLines = async expected => {
     await waitForCount(p,expected.length);
     assert.deepEqual((await p.locator(line).allTextContents()).sort(),expected.map(s => "译 " + s));
   };
   const expectClosedTranslation = async () => {
     await p.waitForFunction(() => document.querySelector("main p").innerText.trim() === "译 Morning.");
+    await p.waitForFunction(() => !document.querySelector(".slide").clientHeight &&
+      document.querySelector(".slide p").textContent === "Animated notice.");
+    assert.deepEqual(await p.locator(".crop > *").allTextContents(),
+      ["Flat notice.","Picture.","Animated notice.","Private picture."]);
     assert.deepEqual(await p.locator("details p,details figure,[contenteditable]").allTextContents(),
       ["Closed notice.","Hidden figure label.","Late train.","Draft"]);
   };
@@ -796,6 +808,19 @@ async function disclosures(browser) {
   await click("Translation");
   await expectClosedTranslation();
   await click("Both");
+  await reveal(true);
+  await expectLines([...expanded,"Late train."].sort());
+  await p.evaluate(() => {
+    window.finish = null;
+    window.hold = "Pending picture.";
+    document.querySelector(".crop figure").textContent = window.hold;
+  });
+  await p.waitForFunction(() => Boolean(window.finish));
+  await reveal(false);
+  await p.evaluate(() => { window.hold = null; window.finish(); });
+  await expectLines(initial);
+  assert.equal(await p.locator(".crop figure").first().textContent(),"Pending picture.");
+  await p.evaluate(() => { document.querySelector(".crop figure").textContent = "Picture."; });
   await reveal(true);
   await expectLines([...expanded,"Late train."].sort());
   await click("Translation");
