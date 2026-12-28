@@ -7,7 +7,7 @@
   const links = ":is(nav,aside,header,footer,[role=navigation],[role=menu],[role=toolbar],[role=tablist]) a";
   const block = [
     "p,h1,h2,h3,h4,h5,h6,li,dt,dd,blockquote,figcaption,caption,td,th,summary,div,section,article,main,address,header,footer,nav,aside,body,[role=heading],[role=paragraph]",
-    controls, links, ":is(header,nav,[role=banner],[role=navigation]) > :is(strong,span)",
+    "details,figure", controls, links, ":is(header,nav,[role=banner],[role=navigation]) > :is(strong,span)",
     ":is(span,a,strong,b,em,i,small,bdi,time)[lang]"
   ].join(",");
   const editable = [
@@ -16,6 +16,9 @@
   ].join(",");
   const excluded = [
     editable,
+    // Only the first summary is exposed while closed. A display:contents
+    // child can otherwise borrow the visible details box, even when nested.
+    "details:not([open]) > :not(summary:first-of-type)",
     "script,style,template,noscript,svg,math,canvas,iframe,object,embed,audio,video",
     "pre,code,kbd,samp,var",
     "[hidden],[inert],[aria-hidden=true i],[translate=no i],.notranslate,.sr-only,.visually-hidden",
@@ -26,17 +29,41 @@
   const navigation = "nav,aside,footer,[role=navigation],[role=contentinfo],[role=banner],body>header";
   const rejectFor = scope => scope === "page" ? excluded :
     [excluded,controls,scope === "article" ? navigation : ""].filter(Boolean).join(",");
-  function canSee(el) {
-    const visible = el.checkVisibility({opacityProperty:true, visibilityProperty:true, contentVisibilityAuto:true});
-    const css = getComputedStyle(el);
-    if (!visible) return css.display === "contents" && css.visibility === "visible";
-    // Many design systems put accessible labels in a one-pixel clipped box.
-    if ((css.clip !== "auto" || css.clipPath !== "none" || css.overflow === "hidden") &&
-        el.offsetWidth <= 1 && el.offsetHeight <= 1) return false;
+  // IntersectionObserver also reports edge contact. A paragraph can have
+  // a full layout box and still be entirely behind a collapsed ancestor.
+  // Check the clip, not the window: prefetch and offscreen lines still work.
+  function insideClip(el) {
+    const clips = overflow => overflow === "hidden" || overflow === "clip";
+    let box;
+    for (let parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+      const css = getComputedStyle(parent);
+      if (css.overflow === "visible" || css.display === "contents" || css.display === "inline") continue;
+      if ((css.overflowY !== "visible" && !parent.clientHeight) ||
+          (css.overflowX !== "visible" && !parent.clientWidth)) return false;
+      // A scrolled-away line still belongs to a usable scroll container.
+      if (!clips(css.overflowX) && !clips(css.overflowY)) continue;
+      box ||= el.getBoundingClientRect();
+      const clip = parent.getBoundingClientRect();
+      if (clips(css.overflowY) && box.height && (box.top >= clip.bottom || box.bottom <= clip.top)) return false;
+      if (clips(css.overflowX) && box.width && (box.left >= clip.right || box.right <= clip.left)) return false;
+    }
     return true;
   }
+  function canSee(el, paragraph = false) {
+    const visible = el.checkVisibility({opacityProperty:true, visibilityProperty:true, contentVisibilityAuto:true});
+    const css = getComputedStyle(el);
+    // A boxless paragraph borrows its parent's intersection, not permission
+    // to read through a hidden parent.
+    if (!visible) return css.display === "contents" && css.visibility === "visible" &&
+      !!el.parentElement && canSee(el.parentElement, paragraph);
+    // Many design systems put accessible labels in a one-pixel clipped box.
+    const clipped = css.clip !== "auto" || css.clipPath !== "none";
+    if ((clipped || css.overflowX !== "visible") && el.offsetWidth <= 1) return false;
+    if ((clipped || css.overflowY !== "visible") && el.offsetHeight <= 1) return false;
+    return !paragraph || insideClip(el);
+  }
   const isBlock = el => el.matches(block);
-  const isInline = el => !isBlock(el) && !el.matches("ol,ul,dl,table,details,figure,hr,br,fieldset,section");
+  const isInline = el => !isBlock(el) && !el.matches("ol,ul,dl,table,hr,br,fieldset");
 
   // A range can intersect a Text node at offset 0 or length without
   // selecting a single character of that paragraph.
@@ -118,8 +145,17 @@
     }
   }
 
-  function paragraphs(el, {from, to, selection, scope}) {
-    if (!el.isConnected || el.closest(rejectFor(scope)) || !canSee(el)) return [];
+  function paragraphs(el, {from, to, selection, scope}, observed) {
+    // An inline continuation can appear without changing its paragraph's
+    // intersection or text. Remember the visibility checks we already make.
+    function visible(node) {
+      const shown = canSee(node, node === el);
+      observed?.push([node,shown]);
+      return shown;
+    }
+    if (!el.isConnected || el.closest(rejectFor(scope)) || !visible(el)) return [];
+    // The summary is a separate block. Direct text belongs to the open body.
+    if (el.localName === "details" && !el.open) return [];
     const declared = el.closest("[lang]:not(html)")?.lang?.trim();
     const tag = language(declared);
     if (tag === to) return [];
@@ -164,13 +200,13 @@
       if (!isInline(node)) { flush(); return; }
       const preserve = node.matches("code,kbd,samp,var,sup.reference,sup:has(a[href^='#'])");
       const brand = node.matches("span[translate=no i],span.notranslate") && !node.children.length;
-      if ((preserve || brand) && !node.matches("[hidden],[inert],[aria-hidden=true i],[contenteditable],.sr-only,.visually-hidden") && canSee(node)) {
+      if ((preserve || brand) && !node.matches("[hidden],[inert],[aria-hidden=true i],[contenteditable],.sr-only,.visually-hidden") && visible(node)) {
         const text = node.innerText;
         const tag = brand ? "span" : node.localName === "sup" ? "sup" : "code";
         if (text) runs.push({text, literal:true, tag, nodes:[]});
         return;
       }
-      if (node.matches(excluded) || !canSee(node)) return;
+      if (node.matches(excluded) || !visible(node)) return;
       for (const child of node.childNodes) visit(child, node.localName === "a" ? node : anchor);
     }
     for (const node of el.childNodes) {
@@ -305,5 +341,5 @@
     sources.set(line,unit);
   }
 
-  globalThis.KoePageDOM = Object.freeze({block, excluded, roots, candidates, paragraphs, clear, show, anchorSelection, recoverCopies});
+  globalThis.KoePageDOM = Object.freeze({block, excluded, roots, candidates, paragraphs, canSee, clear, show, anchorSelection, recoverCopies});
 })();

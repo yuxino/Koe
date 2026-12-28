@@ -15,7 +15,7 @@
 /* Chromium measures the action's preferred width before opening it. A
    viewport-relative width on that pass can trap the popup at 164 px. */
 body { margin: 0; width: 392px; container-type: inline-size }
-@media (min-width: 160px) { html:not(.measuring) body { max-width: 100% } }
+@media (min-width: 1px) { html:not(.measuring) body { max-width: 100% } }
 main { padding: 16px 17px }
 header, h1, .option, .pair, .switch, button { display: flex; align-items: center }
 header, .option { justify-content: space-between }
@@ -99,18 +99,30 @@ p { color: var(--muted); line-height: 1.65; font-size: 13px }
   #azurePanel .pair > span { display: none }
 }
 @container (max-width: 260px) {
+  main { padding: 9px 8px }
   header { flex-wrap: wrap }
+  h1 { font-size: 21px; gap: 5px }
+  h1 img { width: 30px; height: 30px }
+  header:has(#stop:not([hidden])) h1 span { display:none }
+  #stop { padding-inline: 4px }
+  .switch { margin: 7px 0 9px }
   .switch svg { display: none }
-  .option { flex-direction: column; align-items: stretch; margin-block: 8px }
-  .option .choice { text-align: start }
-  .pair label { display: flex; align-items: stretch }
+  .option { flex-direction: column; align-items: stretch; margin-top: 5px; gap: 0; font-size: 12px }
+  .option .choice { text-align: start; font-size: 13px; padding-inline: 0 6px }
+  .pair { gap: 3px; margin-bottom: 0; padding-bottom: 7px }
+  .pair label { display: flex; align-items: stretch; gap: 2px }
+  .choice { gap: 5px; padding: 6px 7px }
+  .primary { margin-top: 7px; padding: 9px 5px }
+  #lookup { margin: 4px 0 }
   button { overflow-wrap: anywhere }
 }
-@container (max-width: 190px) {
-  main { padding-inline: 8px }
-  .switch button { padding-inline: 3px; font-size: 13px }
+@container (max-width: 210px) {
+  h1 { gap: 3px }
+  #stop { padding-inline: 2px }
+  .switch button { padding-inline: 1px; font-size: 12px; min-height: 36px }
+  .primary { padding-block: 7px; line-height: 1.35; min-height: 40px }
   .pair { display: flex; flex-direction: column }
-  #swap { margin: -4px auto }
+  #swap { margin: -2px auto; min-height: 34px }
   #azurePanel header { flex-wrap: wrap; justify-content: space-around }
   #azurePanel h2 { order: -1; text-align: center; width: 100% }
 }

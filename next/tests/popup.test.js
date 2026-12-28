@@ -16,7 +16,7 @@ function popup({tabs = [{id: 42}], run = () => {}, language = "en-US", info} = {
     },
     querySelector(selector) {
       return elements[selector] ??= {
-        disabled: false, add() {}, setAttribute(key,value) { this[key] = value; },
+        disabled: false, add() {}, focus() { document.activeElement = this; }, setAttribute(key,value) { this[key] = value; },
         addEventListener(event, callback) { this[event] = callback; }
       };
     }
@@ -214,6 +214,31 @@ test("language labels follow detection, native selection, swap and an open reade
   assert.equal(elements["#toName"].textContent,"Bahasa Indonesia");
   assert.equal(reopened.elements["#fromName"].textContent,"עברית");
   assert.equal(reopened.elements["#toName"].textContent,"Bahasa Indonesia");
+  assert.equal(reopened.elements["#web"]["aria-pressed"],"true");
+  assert.equal(reopened.elements["#video"]["aria-pressed"],"false");
+  assert.equal(reopened.elements["#reading"].hidden,false);
+  assert.equal(reopened.elements["#captions"].hidden,true);
+});
+
+test("a late player probe cannot hide the focused language or change its value", async () => {
+  let finish;
+  const info = new Promise(resolve => { finish = resolve; });
+  const {elements} = popup({info:()=>info});
+  elements["#from"].focus();
+  finish({lang:"ja",video:true});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(elements["#from"].value,"en");
+  assert.equal(elements["#web"]["aria-pressed"],"true");
+  assert.equal(elements["#reading"].hidden,false);
+});
+
+test("the primary action names the selected scope",async()=>{
+  const {elements}=popup({info:{lang:"en"}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(elements["#translate"].textContent,"Translate main content");
+  elements["#scope"].value="page";
+  elements["#scope"].change();
+  assert.equal(elements["#translate"].textContent,"Translate full page");
 });
 
 test("exact lookup only sends the language pair to the active tab and leaves the reader running", async () => {

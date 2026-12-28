@@ -115,6 +115,7 @@
       done -= entry.count;
       for (const unit of entry.units) D.clear(unit);
       entry.units = [];
+      entry.observed = null;
       entry.next = 0;
       entry.count = 0;
       entry.revision++;
@@ -142,9 +143,25 @@
       if (!entry.read && entry.near) queue.add(entry);
     }
 
+    function visibilityChanged(entry) {
+      return entry.observed?.some(([node,shown]) => D.canSee(node, node === entry.el) !== shown);
+    }
+
     function visibility(entry, record) {
-      const r = record.boundingClientRect;
-      entry.near = record.isIntersecting && r.width > 0 && r.height > 0;
+      const {boundingClientRect:r, rootBounds:root} = record;
+      // A shrinking ancestor can cut off a paragraph before transitionend.
+      // Recheck it on exit only if it is still inside the prefetch bounds.
+      const leavingInside = entry.near && !record.isIntersecting && root &&
+        r.bottom > root.top && r.top < root.bottom && r.right > root.left && r.left < root.right;
+      // Expanding the only inline child can grow a zero-height paragraph
+      // without crossing an intersection threshold. Watch its visibility too.
+      entry.near = record.isIntersecting && r.width > 0;
+      if ((entry.near || leavingInside) && visibilityChanged(entry)) {
+        sync();
+        if (entries.get(entry.el) !== entry) return;
+        clear(entry);
+        mutations.takeRecords();
+      }
       if (entry.near) { nearby.add(entry); enqueue(entry); }
       else { nearby.delete(entry); queue.delete(entry); }
       if (entry.waiting) update();
@@ -236,19 +253,40 @@
 
     // The observer stays on the document across body swaps. Mutations during
     // our synchronous writes are discarded only after processing the site's.
-    const mutations = new MutationObserver(changed);
-    function changed(records) {
-      if (!records.length || !active) return;
+    const mutations = new MutationObserver(records => changed(records));
+    const affectsVisibility = /^(?:display|visibility|opacity|content-visibility|clip(?:-path)?|overflow(?:-[xy])?|(?:max-|min-)?(?:width|height))$/i;
+    function visibilityStyles(value) {
+      return (value || "").split(";").filter(rule => affectsVisibility.test(rule.split(":",1)[0].trim())).join(";");
+    }
+    // A fading or sliding disclosure may still be invisible when its
+    // class changes. Recheck at the end, with no polling during the effect.
+    function transitioned(event) {
+      if (event.target?.nodeType === 1 && affectsVisibility.test(event.propertyName)) {
+        changed(mutations.takeRecords(),event.target);
+      }
+    }
+    function changed(records, transition) {
+      if ((!records.length && !transition) || !active) return;
       // Read copied markers before forgetting the disconnected source nodes.
       const saved = detachedPosition();
       D.recoverCopies(records);
       let reroot = false;
-      const dirty = new Set(), changes = new Set();
+      const dirty = new Set(), changes = new Set(), styled = new Set();
+      if (transition) styled.add(transition);
       for (const record of records) {
         // Don't retraverse a whole application for animations or styling.
         if (record.attributeName === "class") {
           const blocked = /(?:^|\s)(?:notranslate|sr-only|visually-hidden|CodeMirror|monaco-editor|ytp-caption-window-container|ytp-caption-segment|vjs-text-track-display|vjs-text-track-cue|plyr__captions?)(?:\s|$)/;
-          if (blocked.test(record.oldValue || "") === blocked.test(record.target.getAttribute("class") || "")) continue;
+          if (blocked.test(record.oldValue || "") === blocked.test(record.target.getAttribute("class") || "")) {
+            styled.add(record.target);
+            continue;
+          }
+        }
+        if (record.attributeName === "style") {
+          if (visibilityStyles(record.oldValue) !== visibilityStyles(record.target.getAttribute("style"))) {
+            styled.add(record.target);
+          }
+          continue;
         }
         const node = record.target.nodeType === 3 ? record.target.parentElement : record.target;
         if (!node || node.closest("[data-koe-reader],[data-koe-lookup]")) continue;
@@ -288,6 +326,19 @@
               !roots.some(root => root !== document.body && root.contains(added)) &&
               (added.matches("main,article,[role=main]") || added.querySelector("main,article,[role=main]")))) reroot = true;
           changes.add(added);
+        }
+      }
+      // A CSS disclosure can affect an inline child, its block or an
+      // ancestor. Only check nearby paragraphs, never rescan the whole tree
+      // for style changes. Offscreen entries are checked on re-entry.
+      if (styled.size) {
+        const owners = new Set();
+        for (const node of styled) owners.add(node.closest(D.block) || node);
+        for (const entry of nearby) {
+          if (!entry.observed || dirty.has(entry.el)) continue;
+          let node = entry.el;
+          while (node && !owners.has(node)) node = node.parentElement;
+          if (node && visibilityChanged(entry)) dirty.add(entry.el);
         }
       }
       if (!reroot && !dirty.size && !changes.size) return;
@@ -333,7 +384,10 @@
             if (!current() || !entry.near || !reading()) throw paused;
           }
           entry.read = true;
-          if (!entry.units.length) entry.units = D.paragraphs(el, options);
+          if (!entry.units.length) {
+            entry.observed = [];
+            entry.units = D.paragraphs(el, options, entry.observed);
+          }
           for (; entry.next < entry.units.length; entry.next++) {
             const unit = entry.units[entry.next];
             try {
@@ -431,9 +485,10 @@
     }
 
     mutations.observe(document.documentElement, {subtree:true, childList:true, characterData:true,
-      attributes:true, attributeOldValue:true, attributeFilter:["class","hidden","open","aria-hidden","translate","inert","contenteditable","lang","role","data-private"]});
+      attributes:true, attributeOldValue:true, attributeFilter:["class","style","hidden","open","aria-hidden","translate","inert","contenteditable","lang","role","data-private"]});
     roots.forEach(scan);
     document.addEventListener("visibilitychange", pump);
+    document.addEventListener("transitionend", transitioned);
     document.addEventListener("scrollend", rememberPosition);
     update();
     return {
@@ -478,6 +533,7 @@
         pool?.dispose();
         waiting.clear();
         document.removeEventListener("visibilitychange", pump);
+        document.removeEventListener("transitionend", transitioned);
         document.removeEventListener("scrollend", rememberPosition);
         clearTimeout(updateTimer);
         clearTimeout(scanTimer);

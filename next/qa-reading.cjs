@@ -714,6 +714,125 @@ async function preview(browser) {
   console.log("PASS offline reader, exact scripts, dynamic example, Alt+J and narrow and wide layouts");
 }
 
+async function disclosures(browser) {
+  const {page:p,start,click,close} = await setup(browser,`
+    <style>
+      .closed .more {display:none}
+      .clipped {display:inline-block;overflow:hidden}
+      .fade {opacity:0;transition:opacity .08s linear}
+      .open .fade {opacity:1}
+      .crop {height:0;overflow:hidden}
+      .open .crop {height:88px}
+      .slide {transition:height .08s linear}
+    </style>
+    <main class="closed">
+      <p>Morning. <span class="more">Later train.</span></p>
+      <p><span style="display:none">Bridge</span></p>
+      <p style="visibility:hidden">Tickets</p>
+      <p><span class="clipped" style="max-height:0">Shuttle</span></p>
+      <p class="fade">Departures</p>
+      <div style="opacity:0"><p style="display:contents">Notice</p></div>
+      <details>
+        <p style="display:contents">Closed notice.</p>
+        <summary>More</summary>North exit<br><span>South exit</span>
+        <figure style="display:contents">Hidden figure label.</figure>
+        <summary style="display:contents">Second summary</summary>
+        <details><summary>Schedule</summary><figure style="display:contents">Late train.</figure></details>
+        <span contenteditable="true">Draft</span>
+      </details>
+      <figure>Platform map<figcaption>Credit</figcaption></figure>
+      <div class="crop"><p style="margin:0">Flat notice.</p></div>
+      <div class="crop"><figure style="margin:0">Picture.</figure></div>
+      <div class="crop slide"><p>Animated notice.</p></div>
+      <div class="crop"><figure data-private style="margin:0">Private picture.</figure></div>
+      <div style="height:0;overflow:visible"><p style="margin:0">Outside the box.</p></div>
+      <p style="overflow:hidden;height:0">Keep hidden</p>
+      <p style="overflow-y:clip;height:0">Collapsed on one axis</p>
+      <p style="overflow:auto;height:0">Empty scrollport</p>
+      <p data-private>Private</p>
+    </main>`);
+  const initial = ["Morning.","More","Platform map","Credit","Outside the box."].sort();
+  const expanded = ["Morning. Later train.","Bridge","Tickets","Shuttle","Departures","Notice",
+    "More","North exit","South exit","Closed notice.","Hidden figure label.","Second summary","Schedule",
+    "Platform map","Credit","Flat notice.","Picture.","Animated notice.","Outside the box."].sort();
+  const expectLines = async expected => {
+    await waitForCount(p,expected.length);
+    assert.deepEqual((await p.locator(line).allTextContents()).sort(),expected.map(s => "译 " + s));
+  };
+  const expectClosedTranslation = async () => {
+    await p.waitForFunction(() => document.querySelector("main p").innerText.trim() === "译 Morning.");
+    await p.waitForFunction(() => !document.querySelector(".slide").clientHeight &&
+      document.querySelector(".slide p").textContent === "Animated notice.");
+    assert.deepEqual(await p.locator(".crop > *").allTextContents(),
+      ["Flat notice.","Picture.","Animated notice.","Private picture."]);
+    assert.deepEqual(await p.locator("details p,details figure,[contenteditable]").allTextContents(),
+      ["Closed notice.","Hidden figure label.","Late train.","Draft"]);
+  };
+  const reveal = on => p.evaluate(on => {
+    const main = document.querySelector("main");
+    main.className = on ? "open" : "closed";
+    main.querySelector("p:nth-child(2) span").style.display = on ? "inline" : "none";
+    main.querySelector("p:nth-child(3)").style.visibility = on ? "visible" : "hidden";
+    main.querySelector(".clipped").style.maxHeight = on ? "100px" : "0px";
+    main.querySelector("div").style.opacity = on ? "1" : "0";
+    main.querySelector("details").open = on;
+  },on);
+  const source = await p.locator("main").innerText();
+  await start({scope:"page"});
+  await expectLines(initial);
+  assert.deepEqual((await p.evaluate(() => window.log)).sort(),initial);
+  await reveal(true);
+  await expectLines(expanded);
+  // Cosmetic changes must not remove and rebuild an existing line.
+  assert.ok(await p.evaluate(async () => {
+    const node = document.querySelector("main p"), before = node.querySelector("[data-koe-line]");
+    node.classList.add("highlight");
+    node.style.transform = "translateX(1px)";
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    return before.isConnected;
+  }));
+  await reveal(false);
+  await expectLines(initial);
+  await reveal(true);
+  await expectLines(expanded);
+  assert.deepEqual((await p.evaluate(() => window.log)).sort(),[...expanded,"Morning."].sort());
+  // Closing the outer disclosure wins over a pending inner translation.
+  await p.evaluate(() => {
+    window.hold = "Late train.";
+    document.querySelector("details details").open = true;
+  });
+  await p.waitForFunction(() => Boolean(window.finish));
+  await reveal(false);
+  await p.evaluate(() => { window.hold = null; window.finish(); });
+  await expectLines(initial);
+  await click("Translation");
+  await expectClosedTranslation();
+  await click("Both");
+  await reveal(true);
+  await expectLines([...expanded,"Late train."].sort());
+  await p.evaluate(() => {
+    window.finish = null;
+    window.hold = "Pending picture.";
+    document.querySelector(".crop figure").textContent = window.hold;
+  });
+  await p.waitForFunction(() => Boolean(window.finish));
+  await reveal(false);
+  await p.evaluate(() => { window.hold = null; window.finish(); });
+  await expectLines(initial);
+  assert.equal(await p.locator(".crop figure").first().textContent(),"Pending picture.");
+  await p.evaluate(() => { document.querySelector(".crop figure").textContent = "Picture."; });
+  await reveal(true);
+  await expectLines([...expanded,"Late train."].sort());
+  await click("Translation");
+  await reveal(false);
+  await expectClosedTranslation();
+  await click("Restore page and stop");
+  assert.equal(await p.locator("main").innerText(),source);
+  assert.equal(await p.locator(line).count(),0);
+  await close();
+  console.log("PASS inline reveal, CSS transitions, closed details, figures and hidden owners (mock Translator)");
+}
+
 async function multilingualFeed(browser) {
   const html = fs.readFileSync(path.join(__dirname,"fixture/feed.html"),"utf8");
   const {page:p,start,click,close} = await setup(browser,html,"en-US",1200);
@@ -831,6 +950,6 @@ async function multilingualFeed(browser) {
 (async () => {
   const browser = await chromium.launch({headless:true, executablePath:process.env.CHROME_TEST || chromium.executablePath()});
   try {
-    for (const check of [reading,rebuilt,readingPosition,replacedArticle,reconnect,races,scopeAndDownload,selectionEdges,lookup,slowCheck,longPage,inline,links,multilingualFeed,preview]) await check(browser);
+    for (const check of [reading,rebuilt,readingPosition,replacedArticle,reconnect,races,scopeAndDownload,selectionEdges,lookup,slowCheck,longPage,inline,links,disclosures,multilingualFeed,preview]) await check(browser);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
