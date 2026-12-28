@@ -729,7 +729,14 @@ async function disclosures(browser) {
       <p><span class="clipped" style="max-height:0">Shuttle</span></p>
       <p class="fade">Departures</p>
       <div style="opacity:0"><p style="display:contents">Notice</p></div>
-      <details><summary>More</summary>North exit<br><span>South exit</span></details>
+      <details>
+        <p style="display:contents">Closed notice.</p>
+        <summary>More</summary>North exit<br><span>South exit</span>
+        <figure style="display:contents">Hidden figure label.</figure>
+        <summary style="display:contents">Second summary</summary>
+        <details><summary>Schedule</summary><figure style="display:contents">Late train.</figure></details>
+        <span contenteditable="true">Draft</span>
+      </details>
       <figure>Platform map<figcaption>Credit</figcaption></figure>
       <p style="overflow:hidden;height:0">Keep hidden</p>
       <p style="overflow-y:clip;height:0">Collapsed on one axis</p>
@@ -738,10 +745,16 @@ async function disclosures(browser) {
     </main>`);
   const initial = ["Morning.","More","Platform map","Credit"].sort();
   const expanded = ["Morning. Later train.","Bridge","Tickets","Shuttle","Departures","Notice",
-    "More","North exit","South exit","Platform map","Credit"].sort();
+    "More","North exit","South exit","Closed notice.","Hidden figure label.","Second summary","Schedule",
+    "Platform map","Credit"].sort();
   const expectLines = async expected => {
     await waitForCount(p,expected.length);
     assert.deepEqual((await p.locator(line).allTextContents()).sort(),expected.map(s => "译 " + s));
+  };
+  const expectClosedTranslation = async () => {
+    await p.waitForFunction(() => document.querySelector("main p").innerText.trim() === "译 Morning.");
+    assert.deepEqual(await p.locator("details p,details figure,[contenteditable]").allTextContents(),
+      ["Closed notice.","Hidden figure label.","Late train.","Draft"]);
   };
   const reveal = on => p.evaluate(on => {
     const main = document.querySelector("main");
@@ -771,9 +784,23 @@ async function disclosures(browser) {
   await reveal(true);
   await expectLines(expanded);
   assert.deepEqual((await p.evaluate(() => window.log)).sort(),[...expanded,"Morning."].sort());
+  // Closing the outer disclosure wins over a pending inner translation.
+  await p.evaluate(() => {
+    window.hold = "Late train.";
+    document.querySelector("details details").open = true;
+  });
+  await p.waitForFunction(() => Boolean(window.finish));
+  await reveal(false);
+  await p.evaluate(() => { window.hold = null; window.finish(); });
+  await expectLines(initial);
+  await click("Translation");
+  await expectClosedTranslation();
+  await click("Both");
+  await reveal(true);
+  await expectLines([...expanded,"Late train."].sort());
   await click("Translation");
   await reveal(false);
-  await p.waitForFunction(() => document.querySelector("main p").innerText.trim() === "译 Morning.");
+  await expectClosedTranslation();
   await click("Restore page and stop");
   assert.equal(await p.locator("main").innerText(),source);
   assert.equal(await p.locator(line).count(),0);

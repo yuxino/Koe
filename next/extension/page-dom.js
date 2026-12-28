@@ -16,6 +16,9 @@
   ].join(",");
   const excluded = [
     editable,
+    // Only the first summary is exposed while closed. A display:contents
+    // child can otherwise borrow the visible details box, even when nested.
+    "details:not([open]) > :not(summary:first-of-type)",
     "script,style,template,noscript,svg,math,canvas,iframe,object,embed,audio,video",
     "pre,code,kbd,samp,var",
     "[hidden],[inert],[aria-hidden=true i],[translate=no i],.notranslate,.sr-only,.visually-hidden",
