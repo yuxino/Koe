@@ -579,6 +579,32 @@ async function slowCheck(browser) {
   console.log("PASS stalled availability, explicit retry and late pack response");
 }
 
+async function responsiveText(browser) {
+  const {page:p,start,click,close} = await setup(browser,`
+    <style>
+      .short { display:none }
+      @media (max-width:700px) {
+        .short { display:inline }
+        .full { display:none }
+      }
+    </style>
+    <main><p>Meet at <span class="full">the north gate.</span><span class="short">gate A.</span></p></main>`);
+  const original = await p.locator("main").innerHTML();
+  const translation = p.locator("main " + line);
+  await start();
+  await translation.waitFor();
+  assert.equal(await translation.innerText(),"译 Meet at the north gate.");
+  await p.setViewportSize({width:500,height:1080});
+  await translation.filter({hasText:"译 Meet at gate A."}).waitFor();
+  await p.setViewportSize({width:1000,height:1080});
+  await translation.filter({hasText:"译 Meet at the north gate."}).waitFor();
+  assert.deepEqual(await p.evaluate(() => window.log),["Meet at the north gate.","Meet at gate A."]);
+  await click("Restore page and stop");
+  assert.equal(await p.locator("main").innerHTML(),original);
+  await close();
+  console.log("PASS responsive inline text, cached resize and restore (mock Translator)");
+}
+
 async function longPage(browser) {
   const body = '<main><p hidden>private</p><div contenteditable="true"><p>private</p></div>' +
     '<form><p>private</p></form><p aria-hidden="true">private</p><pre>private</pre>' +
@@ -1064,6 +1090,6 @@ async function multilingualFeed(browser) {
 (async () => {
   const browser = await chromium.launch({headless:true, executablePath:process.env.CHROME_TEST || chromium.executablePath()});
   try {
-    for (const check of [reading,rebuilt,readingPosition,replacedArticle,reconnect,races,scopeAndDownload,selectionEdges,lookup,slowCheck,longPage,inline,links,disclosures,articleQuotes,batchedLanguage,multilingualFeed,preview]) await check(browser);
+    for (const check of [reading,rebuilt,readingPosition,replacedArticle,reconnect,races,scopeAndDownload,selectionEdges,lookup,slowCheck,responsiveText,longPage,inline,links,disclosures,articleQuotes,batchedLanguage,multilingualFeed,preview]) await check(browser);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
