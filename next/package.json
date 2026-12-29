@@ -1,6 +1,7 @@
 {
   "name": "koe-native-preview-qa",
   "version": "0.2.7",
+  "packageManager": "pnpm@12.31.0",
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.js",
