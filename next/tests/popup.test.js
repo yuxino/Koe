@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const script = fs.readFileSync(require.resolve("../extension/popup.js"), "utf8");
 const markup = fs.readFileSync(require.resolve("../extension/popup.html"), "utf8");
 
-function popup({tabs = [{id: 42}], run = () => {}, language = "en-US", info} = {}) {
+function popup({tabs = [{id: 42}], run = () => {}, language = "en-US", info, detectLanguage, saved = new Map()} = {}) {
   const elements = {};
   const document = {
     documentElement: {lang: "en"},
@@ -25,7 +25,7 @@ function popup({tabs = [{id: 42}], run = () => {}, language = "en-US", info} = {
     Object.assign(document.querySelector(id ? "#" + id : kind), {dataset: {zh}, textContent: text});
   }
   const chrome = {
-    tabs: {query: async options => {
+    tabs: {detectLanguage, query: async options => {
       assert.equal(options.active, true);
       assert.equal(options.currentWindow, true);
       return tabs;
@@ -33,7 +33,6 @@ function popup({tabs = [{id: 42}], run = () => {}, language = "en-US", info} = {
     scripting: {executeScript: async options => [{result: options.func?.toString().includes("document.documentElement.lang")
       ? (typeof info==="function" ? await info(options) : info) : await run(options)}]}
   };
-  const saved = new Map();
   document.querySelector("#scope").value = "article";
   document.querySelector("#mode").value = "dual";
   vm.runInNewContext(script, {document, chrome, navigator: {language}, window:{close(){}},
@@ -272,4 +271,110 @@ test("lookup can be stopped on its own, and explains expired selections", async 
   await elements["#stop"].click();
   assert.ok(stopped);
   assert.equal(elements["#stop"].hidden,true);
+});
+
+test("unmatched language warns about the fallback until the reader checks the source", async () => {
+  for (const detectLanguage of [async () => "und", async () => "cy", async () => { throw Error("tab closed"); }]) {
+    const {elements:el, saved} = popup({language:"zh-CN",info:{lang:""},detectLanguage});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(el["#checkSource"]?.hidden,false);
+    assert.equal(el["#from"].value,"en");
+    assert.equal(el["#to"].value,"zh");
+    el["#mode"].change();
+    assert.equal(el["#checkSource"].hidden,false);
+    el["#from"].change();
+    assert.equal(el["#checkSource"].hidden,true);
+    assert.equal(saved.size,0);
+  }
+});
+
+test("the browser can supply a missing language, but cannot overrule a manual swap", async () => {
+  const found = popup({info:{lang:""},detectLanguage:async () => "fr-CA"});
+  let finish;
+  const pending = popup({info:{lang:""},detectLanguage:() => new Promise(resolve => { finish=resolve; })});
+  const unknown = popup({info:{lang:""},detectLanguage:async () => "und"});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(found.elements["#fromName"].textContent,"Français");
+  assert.notEqual(found.elements["#checkSource"]?.hidden,false);
+  assert.equal(unknown.elements["#checkSource"]?.hidden,false);
+  unknown.elements["#swap"].click();
+  assert.equal(unknown.elements["#checkSource"].hidden,true);
+  pending.elements["#swap"].click();
+  finish("fr");
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(pending.elements["#from"].value,"zh");
+  assert.equal(pending.elements["#to"].value,"en");
+  assert.notEqual(pending.elements["#checkSource"]?.hidden,false);
+});
+
+test("a detected source can match a saved target without silently reversing direction", async () => {
+  const saved = new Map([["target","zh"],["mode","only"]]);
+  const options = {language:"zh-CN",info:{lang:"zh-Hans",selection:true}};
+  const calls = [];
+  const first = popup(options);
+  const {elements:e,status} = popup({...options,saved,run:op=>{calls.push(op);return {ok:true};}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(first.elements["#to"].value,"en");
+  assert.equal(first.saved.size,0);
+  assert.equal(e["#from"].value,"zh");
+  assert.equal(e["#to"].value,"zh");
+  assert.equal(e["#toName"].textContent,"简体中文");
+  assert.match(status.textContent,/相同/);
+  await e["#translate"].click();
+  await e["#lookup"].click();
+  assert.equal(calls.length,0);
+  e["#video"].click();
+  assert.doesNotMatch(status.textContent,/相同/);
+  e["#web"].click();
+  assert.match(status.textContent,/相同/);
+  e["#from"].value = "ja";
+  e["#from"].change({isTrusted:true});
+  assert.doesNotMatch(status.textContent,/相同/);
+  await e["#translate"].click();
+  assert.deepEqual({...calls[1].args[0]},{from:"ja",to:"zh",mode:"only",scope:"selection",manualSource:true});
+});
+
+test("late language detection and reopening preserve an explicit target and swap", async () => {
+  const saved = new Map([["target","zh-Hant"],["mode","only"]]);
+  const auto = popup({saved,info:{lang:""},detectLanguage:async()=>"zh-HK"});
+  let finish;
+  const pending = new Promise(resolve=>{finish=resolve;});
+  const {elements:e} = popup({saved,info:{lang:""},detectLanguage:()=>pending});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(auto.elements["#from"].value,"zh-Hant");
+  assert.equal(auto.elements["#toName"].textContent,"繁體中文");
+  assert.match(auto.status.textContent,/different/);
+  e["#to"].value = "fr";
+  e["#to"].change({isTrusted:true});
+  finish("zh-CN");
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(e["#toName"].textContent,"Français");
+  const next = popup({saved,info:{lang:"ja"}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(next.elements["#to"].value,"fr");
+  next.elements["#swap"].click({isTrusted:true});
+  assert.equal(next.elements["#from"].value,"fr");
+  assert.equal(next.elements["#toName"].textContent,"日本語");
+  assert.deepEqual([...saved],[["target","ja"],["mode","only"]]);
+  const last = popup({saved,info:{lang:"de"}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(last.elements["#from"].value,"de");
+  assert.equal(last.elements["#to"].value,"ja");
+});
+
+test("a deliberate source correction can restart an empty session with the same pair", async () => {
+  const calls = [];
+  const page = {from:"ja",to:"zh",mode:"dual",scope:"page",count:0,ready:true};
+  const {elements:e,status,saved} = popup({language:"zh",info:{page},run:opts=>{calls.push(opts);return {ok:true};}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(status.textContent,/原文语言/);
+  assert.equal(e["#translate"].textContent,"展开阅读工具");
+  for (const code of ["en","ja"]) {
+    e["#from"].value=code;
+    e["#from"].change({isTrusted:true});
+  }
+  assert.equal(e["#translate"].textContent,"翻译整页");
+  await e["#translate"].click();
+  assert.deepEqual({...calls[1].args[0]}, {from:"ja",to:"zh",mode:"dual",scope:"page",manualSource:true});
+  assert.deepEqual([...saved],[["target","zh"],["mode","dual"]]);
 });

@@ -84,3 +84,51 @@ test("a bilingual line anchors back to its source and sets direction only on the
   D.clear(unit);
   assert.equal(original.data,"A garden.");
 });
+
+test("article honours embedded language when reading in the document's language",()=>{
+  const sample = text("20e Janvier 2016");
+  const el = sample.parentElement;
+  let declared = "fr";
+  el.closest = selector => selector === "[lang]:not(html)" ? {lang:declared} : null;
+  const route = (scope,from) => D.paragraphs(el,{scope,from,to:"zh"})[0]?.from;
+  context.document.documentElement = {lang:"en-US"};
+  try {
+    assert.equal(route("article","en"),"fr");
+    assert.equal(route("article","de"),"de");
+    assert.equal(route("selection","en"),"en");
+    assert.equal(route("page","de"),"fr");
+    declared = "zh-CN";
+    assert.equal(route("article","en"),undefined);
+    declared = "xx";
+    assert.equal(route("article","en"),undefined);
+    declared = "";
+    assert.equal(route("article","en"),"en");
+  } finally { delete context.document.documentElement; }
+});
+
+test("only an explicit source overrides a body language, never a local target tag",()=>{
+  const el = text("東京都美術館 休館日").parentElement;
+  context.document.documentElement = {lang:"en"};
+  context.document.body = {lang:"zh-CN"};
+  let owner = context.document.body;
+  el.closest = selector => selector === "[lang]:not(html)" ? owner : null;
+  const route = (scope,manualSource) => D.paragraphs(el,{scope,from:"ja",to:"zh",manualSource})[0]?.from;
+  try {
+    for (const scope of ["page","article","selection"]) {
+      owner = context.document.body;
+      assert.equal(route(scope,false),undefined);
+      assert.equal(route(scope,true),"ja");
+      owner = {lang:"zh-CN",localName:"q"};
+      assert.equal(route(scope,true),undefined);
+    }
+    owner = context.document.body;
+    owner.lang = "en";
+    assert.equal(route("page",true),"ja");
+    owner = {lang:"fr-CA"};
+    el.childNodes[0].data="20e Janvier 2016";
+    assert.equal(route("page",true),"fr");
+  } finally {
+    delete context.document.body;
+    delete context.document.documentElement;
+  }
+});

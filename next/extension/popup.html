@@ -67,13 +67,14 @@
         </div>
         <button id="translate" class="primary" data-zh="翻译正文">Translate main content</button>
         <button id="restore" hidden data-zh="恢复原文并停止网页翻译">Restore page and stop translating</button>
+        <p id="checkSource" role="status" hidden data-zh="未识别出网页语言，请核对「原文」。">Language not detected. Check “From”.</p>
       </section>
       <section id="captions" hidden>
         <p data-zh="先打开播放器的字幕，再选第二条字幕或使用本地翻译。">Turn on captions in the player, then choose a second track or translate on this device.</p>
         <button id="start" class="primary" data-zh="在当前页打开字幕">Open subtitles on this tab</button>
       </section>
-      <div id="status" role="status" data-zh="在本机翻译。首次使用可能需要下载语言包。">On-device translation. Your browser may need a language pack the first time.</div>
-      <button id="azureOpen" data-zh="用自己的 Azure 密钥翻译选文">Translate a selection with an Azure key</button>
+      <div id="status" role="status" data-zh="本机翻译免费，无需密钥。首次使用可能下载语言包。">On-device translation is free. No key needed. Your browser may download a language pack.</div>
+      <button id="azureOpen" data-zh="用 Azure 密钥翻译选文（可选，可能收费）">Azure key for selected text · Fees may apply</button>
     </div>
     <section id="azurePanel" hidden aria-labelledby="azureTitle">
       <header>

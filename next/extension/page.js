@@ -13,7 +13,31 @@
     check:t("Can’t check the language pack.","暂时无法检查语言包。")
   };
 
-  function open({from, to, mode, scope}, model = globalThis.Translator) {
+  function bindSource(from, manualSource) {
+    // A page-derived source survives same-language navigation. Once the
+    // declared language changes, don't apply the old pair to the next article.
+    if (!manualSource) {
+      const {language} = globalThis.KoeReader;
+      let tag = document.documentElement.lang;
+      if (language(tag) !== from) return null;
+      return (previous = tag) => {
+        if (previous !== tag && language(previous) !== from) return true;
+        const next = document.documentElement.lang;
+        if (next === tag) return false;
+        if (language(next) !== from) return true;
+        tag = next;
+        return false;
+      };
+    }
+    // A manual correction belongs to this page, including its fragment links.
+    const route = () => location.hash.match(/^#!?\/[^#]*/)?.[0] || "";
+    const {pathname, search} = location;
+    const hash = route(), html = document.documentElement.lang, body = document.body.lang;
+    return (previous = html) => previous !== html || location.pathname !== pathname ||
+      location.search !== search || route() !== hash || document.documentElement.lang !== html || document.body?.lang !== body;
+  }
+
+  function open({from, to, mode, scope, manualSource = false}, model = globalThis.Translator) {
     if (!document.body || !Object.hasOwn(languages, from) || !Object.hasOwn(languages, to) || from === to) {
       return {ok:false, reason:t("Choose two different languages.","请选择不同的原文和译文语言。")};
     }
@@ -23,7 +47,12 @@
         globalThis.KoeLookup?.protectedSelection(selection.getRangeAt(0)) || !selection.toString().trim())) {
       return {ok:false, reason:t("Select text in a paragraph first.","请先选中需要翻译的段落。")};
     }
-    const options = {from,to,mode,scope,selection:selection ? selection.getRangeAt(0).cloneRange() : null};
+    const options = {from,to,mode,scope,manualSource,selection:selection ? selection.getRangeAt(0).cloneRange() : null};
+    // History can restore the URL and lang before the old article is gone.
+    // A match permits confirmation, never an automatic restart.
+    const away = bindSource(from, manualSource);
+    let pausedForSource = false;
+    if (away) options.sourceChanged = previous => pausedForSource ||= away(previous);
     if (selection) globalThis.KoePage?.anchorSelection?.(options.selection);
     globalThis.KoePage?.stop();
     globalThis.KoeLookup?.stop();
@@ -185,6 +214,25 @@
     function update({done,failed,pending,interrupted,missing:languagesWaiting,unchanged:same}) {
       count = done;
       unchanged = same;
+      if (options.sourceChanged?.()) {
+        packs.hidden = true;
+        meter.textContent = meter.title = "";
+        if (away() || selection || mode === "original" || interrupted) {
+          message(t("Translation paused. Check the source language in Koe and click Translate again.",
+            "翻译已暂停。请打开 Koe，核对原文语言后重新点击翻译。"));
+          return;
+        }
+        const pair = languages[from] + " → " + languages[to];
+        message(t("Translation paused. Wait for the original article before resuming.",
+          "翻译已暂停。等原来的正文显示后再继续。"),
+          t("Resume · ","继续 · ") + pair, () => {
+            if (!active || away()) return;
+            pausedForSource = false;
+            message("");
+            session.resume();
+          });
+        return;
+      }
       missing = languagesWaiting;
       showPacks();
       meter.textContent = pending ? done + "…" : t(String(done), done + " 段");
@@ -199,7 +247,8 @@
       } else if (!done && !pending && !missing.length && !preparing && mode !== "original") {
         if (unchanged) return message(t("The browser returned the original text. Check the source language.",
           "浏览器返回了原文，请核对原文语言。"));
-        message(t("No translation here yet. Scroll or change the scope in Koe.","还没有译文。可向下滚动，或在 Koe 中调整翻译范围。"));
+        message(t("No translation here yet. Scroll or check the source language and scope in Koe.",
+          "暂无译文。请向下滚动，或在 Koe 中核对原文语言和翻译范围。"));
       } else message("");
     }
     let setupAttempt = 0, slowTimer;
@@ -284,7 +333,11 @@
     document.addEventListener("keydown", shortcut);
     window.addEventListener("pagehide", stop);
     globalThis.KoePage = {stop, switchMode, show:() => collapse(false), anchorSelection:globalThis.KoePageDOM.anchorSelection,
-      state:() => ({from, to, scope, mode, count, unchanged, missing, ready:Boolean(session)})};
+      state:() => {
+        const needsSource = Boolean(options.sourceChanged?.());
+        return {from, to, scope, mode, manualSource:manualSource && !needsSource, needsSource,
+          count, unchanged, missing, ready:Boolean(session)};
+      }};
     prepare();
     return {ok:true};
   }
