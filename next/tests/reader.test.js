@@ -92,3 +92,31 @@ test("footnote numbers stay attached without triggering per-link translation", a
   assert.equal(calls,1);
   assert.deepEqual(result,["请参阅","该文章","[1]","了解详情。"]);
 });
+
+test("spaced alignment markers keep the original link without a second request", async () => {
+  const {translateParagraph} = require("../extension/reader.js");
+  const runs = [{text:"Read "},{text:"the guide",anchor:{}},{text:" for details."}];
+  const calls = [];
+  const result = await translateParagraph(runs,"en",async text => {
+    calls.push(text);
+    return calls.length === 1 ? "请阅读[ 1 ]指南[\u00a02\u00a0]了解详情。" : "请阅读指南。";
+  });
+  assert.deepEqual(calls,["Read [1]the guide[2] for details."]);
+  assert.equal(result.display,runs);
+  assert.deepEqual(result.values,["请阅读","指南","了解详情。"]);
+});
+
+test("fall back when a spaced marker leaves a word with only punctuation", async () => {
+  const runs = [{text:"Read "},{text:"the guide",anchor:{}},{text:" now."}];
+  assert.equal(await translateRuns(runs,"en",async () => "立即阅读[ 1 ]指南[ 2 ]。",true),null);
+  const code = [{text:"Run "},{text:"ls",literal:true},{text:" now."}];
+  assert.deepEqual(await translateRuns(code,"en",async text =>
+    text.includes("[") ? "立即执行[ 1 ]。" : "译"+text),["译Run","ls","译now."]);
+});
+
+test("spaces do not excuse duplicate, reordered or noncanonical marker numbers", async () => {
+  for (const answer of ["甲[ 1 ]乙[ 1 ]丙","甲[ 2 ]乙[ 1 ]丙","甲[ 01 ]乙[ 2 ]丙"]) {
+    const runs = [{text:"Read "},{text:"the guide",anchor:{}},{text:" for details."}];
+    assert.equal(await translateRuns(runs,"en",async () => answer,true),null);
+  }
+});

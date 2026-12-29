@@ -11,7 +11,8 @@ if (chrome.extension?.getViews({type:"popup"}).includes(window)) {
 const $ = id => document.querySelector("#" + id);
 const zh = /^zh(?:-|$)/i.test(navigator.language);
 const t = (en, cn) => zh ? cn : en;
-const {languages, language} = globalThis.KoeReader;
+// The popup only needs the language catalogue; paragraph planning stays in the page.
+const {languages, language} = globalThis.KoeNativeCore;
 const start = $("start"), stop = $("stop"), status = $("status"), translate = $("translate");
 const from = $("from"), to = $("to"), scope = $("scope"), mode = $("mode");
 const web = $("web"), video = $("video"), restore = $("restore");

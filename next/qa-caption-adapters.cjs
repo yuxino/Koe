@@ -14,7 +14,13 @@ const movie=read("fixture/fixture.mp4").toString("base64");
 async function fixture(browser,kind="native") {
   const page=await browser.newPage({viewport:{width:1350,height:820},locale:"en-US"});
   page.setDefaultTimeout(6000);
-  await page.route("**/*",route=>route.abort());
+  // Chrome can reject fullscreen on about:blank. Give the fixture a local
+  // origin without opening a server or allowing any network requests.
+  const url="http://127.0.0.1/koe-test.html";
+  await page.route("**/*",route=>route.request().url()===url
+    ? route.fulfill({contentType:"text/html",body:"<!doctype html>"})
+    : route.abort());
+  await page.goto(url);
   await page.setContent('<!doctype html><style>body{margin:0}main,aside{position:relative;width:720px;height:405px}video{width:100%;height:100%}.cc{position:absolute;bottom:68px;left:260px;color:white;background:black}</style><main><video controls muted playsinline></video></main>');
   await page.evaluate(async ({kind,movie})=>{
     const video=document.querySelector("video");
