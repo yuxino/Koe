@@ -4,7 +4,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_PATH || "playwright");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const origin = "http://koe.test";
-const assets = new Map(["popup.html","popup.css","icons/icon-128.png","core.js","reader.js",
+const assets = new Map(["popup.html","popup.css","icons/icon-128.png","core.js",
   "popup.js","azure.js","azure-popup.js"].map(file => [origin+"/"+file,path.join(__dirname,"extension",file)]));
 const key = "fake-local-only-".repeat(3);
 const original = "The <strong>garden</strong> gate is open.";
@@ -145,7 +145,14 @@ async function check(browser,locale,width) {
   assert.equal(await p.locator("#toName").textContent(),"Bahasa Indonesia");
   await p.keyboard.press("Tab");
   assert.equal(await p.evaluate(()=>document.activeElement.id),"to");
-  await p.keyboard.press("ArrowDown");
+  // On macOS ArrowDown opens the system picker without committing a value.
+  // Exercise the native select via keyboard type-ahead there.
+  if (process.platform === "darwin") {
+    await p.keyboard.press("f");
+    assert.equal(await p.locator("#to").inputValue(),"fr");
+  } else {
+    await p.keyboard.press("ArrowDown");
+  }
   assert.notEqual(await p.locator("#to").inputValue(),"id");
   assert.equal(await p.locator("#toName").textContent(),await p.locator("#to").evaluate(el=>el.selectedOptions[0].label));
   await p.locator("#from").selectOption("en");

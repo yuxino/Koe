@@ -36,11 +36,17 @@ function popup({tabs = [{id: 42}], run = () => {}, language = "en-US", info, det
   document.querySelector("#scope").value = "article";
   document.querySelector("#mode").value = "dual";
   vm.runInNewContext(script, {document, chrome, navigator: {language}, window:{close(){}},
-    Option:class {}, KoeReader:require("../extension/reader.js"),
+    Option:class {}, KoeNativeCore:require("../extension/core.js"),
     localStorage:{getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value)}});
 
   return {elements, saved, start: elements["#start"], stop: elements["#stop"], status: elements["#status"], lang: document.documentElement.lang};
 }
+
+test("popup startup loads the language catalogue without paragraph planning", () => {
+  const startupScripts = [...markup.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(startupScripts, ["core.js", "popup.js", "azure.js", "azure-popup.js"]);
+  assert.equal(popup().elements["#from"].value, "en");
+});
 
 test("opening the toolbar recognizes embedded players without reading their captions or starting Koe", async () => {
   const box=(width=360,height=180,top=0)=>({

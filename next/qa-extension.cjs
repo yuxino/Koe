@@ -70,10 +70,18 @@ async function run(){
  await require('./qa-native-reader.cjs')({ctx,page:tab,url,extensionId:idFor(source),call:await panelAccess(ctx,tab),probe});
  await ctx.close();ctx=null;
  ctx=await chromium.launchPersistentContext(path.join(scratch,'localhost'),{headless:true,
-   ...(process.env.KOE_TEST_MODEL?{ignoreDefaultArgs:['--disable-background-networking','--disable-component-update']} : {}),
-   locale:"en-US",executablePath,...(process.env.KOE_RECORD_VIDEO?{recordVideo:{dir:path.join(root,'qa-video'),size:{width:1280,height:720}}}:{}),args:['--disable-extensions-except='+test,'--load-extension='+test]});
+   ignoreDefaultArgs:['--disable-extensions',...(process.env.KOE_TEST_MODEL?['--disable-background-networking','--disable-component-update']:[])],
+   locale:"en-US",executablePath,...(process.env.KOE_RECORD_VIDEO?{recordVideo:{dir:path.join(root,'qa-video'),size:{width:1280,height:720}}}:{}),args:['--enable-unsafe-extension-debugging']});
+ // Use the same unpacked loading path as the production check above.
+ const qaPath=fs.realpathSync(test);
+ const qaSession=await ctx.browser().newBrowserCDPSession();
+ try {
+   const qaLoaded=await qaSession.send('Extensions.loadUnpacked',{path:qaPath});
+   assert.equal(qaLoaded.id,idFor(qaPath));
+ } finally { await qaSession.detach(); }
  const page=await ctx.newPage();recording=page.video();page.setDefaultTimeout(5000);await page.goto(url);await page.waitForFunction(()=>document.querySelector('video').readyState>=2);
- let worker=ctx.serviceWorkers()[0];if(!worker)worker=await ctx.waitForEvent('serviceworker',{timeout:10000});
+ const isQA=w=>w.url()==='chrome-extension://'+idFor(qaPath)+'/qa-worker.js';
+ const worker=ctx.serviceWorkers().find(isQA)||await ctx.waitForEvent('serviceworker',{predicate:isQA,timeout:10000});
  const result=await worker.evaluate(async url=>{const [tab]=await chrome.tabs.query({url});if(!tab)throw Error('No fixture tab');await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js']});return (await chrome.scripting.executeScript({target:{tabId:tab.id},files:['content.js']}))[0].result;},url);
  console.log(result);assert.equal(result.adapter,'native-texttrack');assert.equal(result.tracks,2);
  const translation=await worker.evaluate(async url=>{const [tab]=await chrome.tabs.query({url});return (await chrome.scripting.executeScript({target:{tabId:tab.id},func:async()=>{let out={api:typeof globalThis.Translator};if(out.api!=='undefined'){for(const to of ['zh','zz-invalid']){try{out[to]=await Translator.availability({sourceLanguage:'en',targetLanguage:to});}catch(e){out[to]=String(e);}}}return out;}}))[0].result;},url);

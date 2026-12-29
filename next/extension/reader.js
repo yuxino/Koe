@@ -85,11 +85,14 @@
       const answer = await request(flat(marked));
       const marks = answer.match(/\[\s*\d+\s*\]/g) || [];
       const values = answer.split(/\[\s*\d+\s*\]/g);
-      if (values.length === parts.length && marks.every((m, i) => m === "[" + (i + 1) + "]") &&
+      if (values.length === parts.length && marks.every((m, i) => m.replace(/\s+/g, "") === "[" + (i + 1) + "]") &&
           parts.every((part, i) => Boolean(flat(part)) === Boolean(flat(values[i])))) {
         const result = runs.map(run => run.text);
         slots.forEach((slot, i) => { if (slot !== null) result[slot] = checked(parts[i].trim(), values[i]); });
-        return result;
+        // A spaced marker can also accompany moved words. Keep the previous
+        // fallback if checking any aligned fragment restored its source.
+        if (!marks.some(m => /\s/.test(m)) ||
+            slots.every((slot, i) => slot === null || result[slot] === values[i].trim())) return result;
       }
     }
     if (requireAlignment) return null;
