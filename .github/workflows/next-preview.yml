@@ -24,6 +24,13 @@ jobs:
           cache: npm
           cache-dependency-path: next/package-lock.json
       - run: npm ci
+      # The browser binary is versioned by the locked Playwright dependency.
+      # Linux system packages are still installed and checked on every run.
+      - name: Cache Chromium for Playwright
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: koe-playwright-v1-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('next/package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       - run: npm run qa
       - run: npm run package:preview

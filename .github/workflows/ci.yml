@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: koe-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -42,6 +42,22 @@ jobs:
             sidepanel.js; do
             node --check "$script_file"
           done
+
+      - name: Fingerprint Swift toolchain
+        id: swift-toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          fingerprint="$( { swift --version; xcodebuild -version; xcrun --sdk macosx --show-sdk-build-version; } | shasum -a 256 | cut -d ' ' -f 1 )"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+
+      # SwiftPM build outputs must match both the compiler/SDK and every helper
+      # source/lockfile. No fallback to an older compiled helper.
+      - name: Cache SwiftPM helper build
+        uses: actions/cache@v6
+        with:
+          path: helper/.build
+          key: koe-swiftpm-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift-toolchain.outputs.fingerprint }}-${{ hashFiles('helper/Package.swift', 'helper/Package.resolved', 'helper/Sources/**') }}
 
       - name: Validate helper core
         run: swift run --package-path helper koe-helper-core-checks
