@@ -833,6 +833,102 @@ async function disclosures(browser) {
   console.log("PASS inline reveal, CSS transitions, closed details, figures and hidden owners (mock Translator)");
 }
 
+async function articleQuotes(browser) {
+  const html = `<!doctype html><html lang="en-US"><main>
+    <p lang="fr-CA"><q lang="en-GB">The west gate closes at five.</q></p>
+    <p lang="cy"><a href="#hours"><q lang="en-GB"><em>The west gate closes at five.</em></q></a></p>
+    <p lang="cy"><a href="#map"><q lang="en">View the map.</q> </a></p>
+    <p lang="fr"><a href="#book"><em><q lang="en">Reserve a ticket.</q></em></a></p>
+    <p><a href="#gate">Read this. <em><q lang="en">Keep your ticket.</q></em> Show it at the gate.</a></p>
+    <p lang="cy">Amseroedd <cite lang="en">Opening hours</cite></p>
+    <p lang="fr-CA"><a href="#entry"><cite lang="en-GB">Opening hours</cite></a></p>
+    <p lang="cy"><a href="#visit"><em><cite lang="en-GB">Opening hours</cite></em> </a></p>
+    <p lang="en"><span>Check the <em>map</em>. <q lang="zh-CN">请保留中文</q> Follow the signs.</span></p>
+    <p><span lang="fr">20e Janvier 2016</span></p>
+  </main></html>`;
+  const {page:p,start,click,close} = await setup(browser,html);
+  const original = await p.locator("main").innerHTML();
+  await p.evaluate(() => {
+    window.Translator.create = async ({sourceLanguage:from}) => ({
+      async translate(text) { const result = from + " · " + text; window.log.push(result); return result; },
+      destroy() {}
+    });
+  });
+  assert.ok((await start()).ok);
+  const gate = "en · The west gate closes at five.";
+  const expected = [gate,gate,"en · View the map.","en · Reserve a ticket.",
+    "en · Read this.","en · Keep your ticket.","en · Show it at the gate.",
+    ...Array(3).fill("en · Opening hours"),"en · Check the map.","en · Follow the signs.","fr · 20e Janvier 2016"];
+  await waitForCount(p,expected.length);
+  assert.deepEqual(await p.locator(line).allTextContents(),expected);
+  assert.equal(await p.locator("main :is(q,a) " + line).count(),0);
+  assert.deepEqual(await p.locator('q[lang="en-GB"]').allTextContents(),Array(2).fill("The west gate closes at five."));
+  assert.deepEqual((await p.evaluate(() => window.log)).sort(),[...new Set(expected)].sort());
+  await click("Translation");
+  assert.equal(await p.locator('q[lang="zh-CN"]').textContent(),"请保留中文");
+  assert.equal(await p.locator('a[href="#gate"]').textContent(),"en · Read this. en · Keep your ticket. en · Show it at the gate.");
+  assert.deepEqual(await p.locator("a cite").allTextContents(),Array(2).fill("en · Opening hours"));
+  await p.locator('a[href="#visit"]').click();
+  assert.equal(new URL(p.url()).hash,"#visit");
+  await click("Both");
+  assert.deepEqual(await p.locator("a cite").allTextContents(),Array(2).fill("Opening hours"));
+  assert.deepEqual(await p.locator(line).allTextContents(),expected);
+  assert.equal(await p.locator("main :is(q,a) " + line).count(),0);
+  assert.equal(await p.locator('a[href="#gate"]').textContent(),"Read this. Keep your ticket. Show it at the gate.");
+  assert.equal(await p.evaluate(() => window.log.length),new Set(expected).size);
+  await click("Restore page and stop");
+  assert.equal(await p.locator("main").innerHTML(),original);
+  await p.locator("main").evaluate(main => {
+    main.innerHTML = '<a href="#card"><h2>Train times.</h2><p>Read more.</p><q lang="zh" hidden>保留</q></a>';
+  });
+  assert.ok((await start()).ok);
+  await waitForCount(p,2);
+  assert.deepEqual(await p.locator(line).evaluateAll(lines => lines.map(l => l.parentElement.localName)),["h2","p"]);
+  await click("Restore page and stop");
+  await close();
+}
+
+async function batchedLanguage(browser) {
+  const {page:p,start,click,close} = await setup(browser,
+    '<!doctype html><html lang="ja-JP"><meta charset="utf-8"><main><h1>入場整理券</h1></main></html>');
+  await p.evaluate(() => history.replaceState(null,"","#/tokyo"));
+  assert.ok((await start({from:"ja"})).ok);
+  await waitForCount(p,1);
+  await p.evaluate(() => {
+    const html = document.documentElement;
+    // Restore the URL and language before the observer runs, but leave the
+    // new article in place. It must never reach the previous translator.
+    history.replaceState(null,"","#/beijing");
+    html.lang = "zh-CN";
+    document.querySelector("main").outerHTML = "<main><h1>本馆周一闭馆</h1></main>";
+    history.replaceState(null,"","#/tokyo");
+    html.lang = "ja-JP";
+  });
+  const resume = p.getByRole("button",{name:/^Resume · /});
+  await resume.waitFor();
+  assert.equal(await p.evaluate(() => KoePage.state().needsSource),true);
+  await waitForCount(p,0);
+  await p.evaluate(() => {
+    document.documentElement.lang = "ja";
+    document.documentElement.lang = "ja";
+    document.querySelector("main").outerHTML = "<main><h1>当日券完売</h1></main>";
+  });
+  assert.deepEqual(await p.evaluate(() => [KoePage.state().needsSource,...window.log]),[true,"入場整理券"]);
+  await resume.click();
+  await waitForCount(p,1);
+  await p.evaluate(() => {
+    document.documentElement.lang = "ja-JP";
+    document.documentElement.lang = "ja-JP";
+    document.querySelector("main").outerHTML = "<main><h1>本館入口</h1></main>";
+  });
+  await waitForCount(p,1);
+  assert.deepEqual(await p.evaluate(() => [KoePage.state().needsSource,KoePage.state().to,...window.log]),
+    [false,"zh","入場整理券","当日券完売","本館入口"]);
+  await click("Restore page and stop");
+  assert.equal(await p.locator("main").innerHTML(),"<h1>本館入口</h1>");
+  await close();
+}
+
 async function multilingualFeed(browser) {
   const html = fs.readFileSync(path.join(__dirname,"fixture/feed.html"),"utf8");
   const {page:p,start,click,close} = await setup(browser,html,"en-US",1200);
@@ -841,6 +937,17 @@ async function multilingualFeed(browser) {
     players.innerHTML = '<div class="plyr__captions"><span class="plyr__caption">Do not translate this cue</span></div>' +
       '<div class="vjs-text-track-display"><div class="vjs-text-track-cue">Leave captions to the player</div></div>';
     document.querySelector("aside").append(players);
+    // Kanji-only quotes can be Japanese even inside an English article.
+    const quotes = document.createElement("p");
+    quotes.lang = "en";
+    quotes.innerHTML = '<q lang="ja-JP">東京都美術館 休館日</q> <cite lang="ja">本館入口</cite>' +
+      '<span lang="ja"><q lang="zh-CN" data-skip>周一不开放</q></span>';
+    document.querySelector("main").prepend(quotes);
+    const nested = document.createElement("p");
+    nested.id = "mixed-quote";
+    nested.lang = "ja";
+    nested.innerHTML = '<span>開場時刻 <q lang="zh-CN">中文说明沿用原文</q> 閉場<em>時刻</em></span>';
+    quotes.after(nested);
   });
   const initial = await p.locator("body").innerHTML();
   const source = await p.evaluate(() => {
@@ -870,12 +977,16 @@ async function multilingualFeed(browser) {
     return Object.fromEntries([...document.querySelectorAll("[data-check]")].map(el => [el.dataset.check,el.textContent]));
   });
   const expected = Object.entries(source).map(([id,text]) => (["ja","es"].includes(id) ? id : "en") + " · " + text);
+  expected.push("ja · 東京都美術館 休館日","ja · 本館入口");
+  expected.push("ja · 開場時刻","ja · 閉場時刻");
   const translated = expected.filter(s => s !== "en · Share").sort();
   const spanish = p.getByRole("button",{name:"Español",exact:true});
   assert.ok((await start({scope:"page"})).ok);
   await spanish.waitFor();
   await waitForCount(p,translated.length - 1);
   assert.equal(await p.locator('[data-check="ja"] ' + line).textContent(),"ja · 受付終了");
+  assert.deepEqual(await p.locator("#mixed-quote " + line + ", #mixed-quote q").allTextContents(),
+    ["ja · 開場時刻","中文说明沿用原文","ja · 閉場時刻"]);
   assert.equal(await p.locator('[data-check="es"]').textContent(),source.es);
   assert.equal(await p.locator('[data-check="share"]').textContent(),"Share");
   assert.equal(await p.locator("[data-skip] " + line).count(),0);
@@ -922,6 +1033,9 @@ async function multilingualFeed(browser) {
   assert.deepEqual((await p.locator(line).allTextContents()).sort(),translated);
   await click("Translation");
   assert.equal(await p.locator('[data-check="ja"]').textContent(),"ja · 受付終了");
+  assert.equal(await p.locator("q[data-skip]").textContent(),"周一不开放");
+  assert.equal(await p.locator("#mixed-quote q").textContent(),"中文说明沿用原文");
+  assert.equal(await p.evaluate(() => KoePage.state().to),"zh");
   assert.equal(await p.locator('[data-check="es"]').textContent(),"es · " + source.es);
   await click("Restore page and stop");
   assert.equal(await p.locator("body").innerHTML(),initial);
@@ -950,6 +1064,6 @@ async function multilingualFeed(browser) {
 (async () => {
   const browser = await chromium.launch({headless:true, executablePath:process.env.CHROME_TEST || chromium.executablePath()});
   try {
-    for (const check of [reading,rebuilt,readingPosition,replacedArticle,reconnect,races,scopeAndDownload,selectionEdges,lookup,slowCheck,longPage,inline,links,disclosures,multilingualFeed,preview]) await check(browser);
+    for (const check of [reading,rebuilt,readingPosition,replacedArticle,reconnect,races,scopeAndDownload,selectionEdges,lookup,slowCheck,longPage,inline,links,disclosures,articleQuotes,batchedLanguage,multilingualFeed,preview]) await check(browser);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

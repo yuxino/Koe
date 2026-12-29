@@ -8,7 +8,7 @@
   const block = [
     "p,h1,h2,h3,h4,h5,h6,li,dt,dd,blockquote,figcaption,caption,td,th,summary,div,section,article,main,address,header,footer,nav,aside,body,[role=heading],[role=paragraph]",
     "details,figure", controls, links, ":is(header,nav,[role=banner],[role=navigation]) > :is(strong,span)",
-    ":is(span,a,strong,b,em,i,small,bdi,time)[lang]"
+    ":is(span,a,strong,b,em,i,small,bdi,time,q,cite)[lang]"
   ].join(",");
   const editable = [
     "input,textarea,select,option,form,[contenteditable]:not([contenteditable=false i])",
@@ -145,7 +145,7 @@
     }
   }
 
-  function paragraphs(el, {from, to, selection, scope}, observed) {
+  function paragraphs(el, {from, to, selection, scope, manualSource}, observed) {
     // An inline continuation can appear without changing its paragraph's
     // intersection or text. Remember the visibility checks we already make.
     function visible(node) {
@@ -156,11 +156,16 @@
     if (!el.isConnected || el.closest(rejectFor(scope)) || !visible(el)) return [];
     // The summary is a separate block. Direct text belongs to the open body.
     if (el.localName === "details" && !el.open) return [];
-    const declared = el.closest("[lang]:not(html)")?.lang?.trim();
+    // A manual source corrects the page default, including one set on body.
+    // Keep closer language boundaries such as a quote already in the target.
+    const languageOwner = el.closest("[lang]:not(html)");
+    const declared = manualSource && languageOwner === document.body ? "" : languageOwner?.lang?.trim();
     const tag = language(declared);
     if (tag === to) return [];
-    // The page language may only describe the shell of a multilingual feed.
-    if (scope === "page" && declared) {
+    // Follow local language changes in articles, but keep a source override
+    // that differs from the document language. Selections keep their pair.
+    if (declared && (scope === "page" ||
+        (scope === "article" && language(document.documentElement.lang) === from))) {
       // Never feed an explicitly unsupported language to an unrelated model.
       if (!tag) return [];
       from = tag;
@@ -196,7 +201,7 @@
         }
         return;
       }
-      if (node.nodeType !== 1 || node.hasAttribute("data-koe-line")) return;
+      if (node.nodeType !== 1) return;
       if (!isInline(node)) { flush(); return; }
       const preserve = node.matches("code,kbd,samp,var,sup.reference,sup:has(a[href^='#'])");
       const brand = node.matches("span[translate=no i],span.notranslate") && !node.children.length;
@@ -207,13 +212,17 @@
         return;
       }
       if (node.matches(excluded) || !visible(node)) return;
-      for (const child of node.childNodes) visit(child, node.localName === "a" ? node : anchor);
+      visitChildren(node, node.localName === "a" ? node : anchor);
     }
-    for (const node of el.childNodes) {
-      if (node.nodeType === 1 && node.hasAttribute("data-koe-line")) continue;
-      visit(node);
-      if (runs.length) end = node;
+    function visitChildren(parent, anchor = null) {
+      for (const child of parent.childNodes) {
+        if (child.nodeType === 1 && child.hasAttribute("data-koe-line")) continue;
+        visit(child, anchor);
+        // A nested language boundary can flush before its wrapper returns.
+        if (runs.length) end = child;
+      }
     }
+    visitChildren(el);
     flush();
     return result;
   }
@@ -336,7 +345,26 @@
         line.append(literal);
       } else line.append(values[i]);
     }
-    unit.end.after(line);
+    // Keep the site's closing quote with its text. Earlier segments must
+    // stay in place when more source content follows inside the quote.
+    let anchor = unit.end;
+    if (anchor.parentElement.localName === "q" && !anchor.nextSibling) anchor = anchor.parentElement;
+    // Keep a quoted link intact. Its surrounding text may finish translating
+    // before the quote, so order the lines by their original text nodes.
+    // Stop at the paragraph boundary, even inside a linked card.
+    let link = anchor.localName === "a" ? anchor : anchor.parentElement;
+    while (link && link.localName !== "a" && (link.localName === "cite" || isInline(link))) link = link.parentElement;
+    if (link?.localName === "a" && link.querySelector("q[lang],cite[lang]")) {
+      const firstText = part => part.runs.find(run => run.nodes.length).nodes[0].node;
+      anchor = link;
+      for (let next = link.nextSibling; next; next = next.nextSibling) {
+        const prior = sources.get(next);
+        if (!prior || !link.contains(prior.end) ||
+            !(firstText(prior).compareDocumentPosition(firstText(unit)) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
+        anchor = next;
+      }
+    }
+    anchor.after(line);
     unit.line = line;
     sources.set(line,unit);
   }

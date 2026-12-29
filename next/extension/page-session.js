@@ -274,6 +274,11 @@
       const dirty = new Set(), changes = new Set(), styled = new Set();
       if (transition) styled.add(transition);
       for (const record of records) {
+        // A router can change <html lang> and restore it in one task.
+        // Reading only the final value misses the intermediate article.
+        if (record.attributeName === "lang" && record.target === document.documentElement) {
+          options.sourceChanged?.(record.oldValue ?? "");
+        }
         // Don't retraverse a whole application for animations or styling.
         if (record.attributeName === "class") {
           const blocked = /(?:^|\s)(?:notranslate|sr-only|visually-hidden|CodeMirror|monaco-editor|ytp-caption-window-container|ytp-caption-segment|vjs-text-track-display|vjs-text-track-cue|plyr__captions?)(?:\s|$)/;
@@ -342,6 +347,9 @@
         }
       }
       if (!reroot && !dirty.size && !changes.size) return;
+      // Observe the departure even when a translation is in flight or the
+      // tab is hidden and the worker cannot check the source yet.
+      options.sourceChanged?.();
       if (reroot && document.body) {
         roots = D.roots(scope, selection);
         for (const el of entries.keys()) if (!inScope(el)) forget(el);
@@ -367,7 +375,7 @@
       return queue.values().next().value;
     }
     const paused = Symbol("paused");
-    const reading = () => active && !interrupted && !document.hidden && mode !== "original";
+    const reading = () => active && !interrupted && !document.hidden && mode !== "original" && !options.sourceChanged?.();
     async function pump() {
       if (busy || !reading()) return;
       busy = true;

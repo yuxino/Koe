@@ -24,6 +24,10 @@ if (zh) {
   $("swap").title = $("swap").ariaLabel = "交换语言";
 }
 const hint = status.textContent;
+const sameLanguage = t("Source and target match. Choose a different language.",
+  "原文和译文语言相同，请更改其中一种。");
+const pairHint = () => from.value === to.value ? sameLanguage : hint;
+let manualSource = false;
 let current = null, captions = false, interacted = false, newSelection = false, hasCard = false;
 for (const [value, name] of Object.entries(languages)) {
   for (const select of [from, to]) {
@@ -43,25 +47,32 @@ function showChoices() {
 }
 function defaults(source) {
   from.value = source || "en";
-  let preferred = language(navigator.language) || "en";
+  const preferred = language(navigator.language) || "en";
+  let savedTarget;
   try {
-    preferred = language(localStorage.getItem("target")) || preferred;
+    savedTarget = language(localStorage.getItem("target"));
     mode.value = localStorage.getItem("mode") === "only" ? "only" : "dual";
   } catch { /* Preferences are optional. */ }
-  to.value = preferred !== from.value ? preferred : (from.value === "en" ? "zh" : "en");
+  // Only choose an alternate on first use. Detection must respect a saved target.
+  const alternate = from.value === "en" ? "zh" : "en";
+  to.value = savedTarget || (preferred !== from.value ? preferred : alternate);
   showChoices();
 }
 function matches() {
-  return current && !(newSelection && scope.value === "selection") && current.from === from.value && current.to === to.value && current.scope === scope.value;
+  return current && !current.needsSource && manualSource === Boolean(current.manualSource) && !(newSelection && scope.value === "selection") &&
+    current.from === from.value && current.to === to.value && current.scope === scope.value;
 }
 function showPage(active) {
   $("reading").hidden = !active;
   $("captions").hidden = active;
   web.setAttribute("aria-pressed", String(active));
   video.setAttribute("aria-pressed", String(!active));
-  status.textContent = active && current?.ready
-    ? t(current.count + " translated · Alt + J toggles the original.", "已翻译 " + current.count + " 段 · Alt + J 对照原文。")
-    : hint;
+  status.textContent = active ? pairHint() : hint;
+  if (active && current?.ready && matches()) {
+    status.textContent = current.count === 0 && !current.missing?.length && current.mode !== "original"
+      ? t("No translations yet. Check From and the translation scope.", "暂无译文，请核对原文语言和翻译范围。")
+      : t(current.count + " translated · Alt + J toggles the original.", "已翻译 " + current.count + " 段 · Alt + J 对照原文。");
+  }
 }
 function refresh() {
   showChoices();
@@ -144,7 +155,8 @@ async function inspect() {
     $("selection").hidden = !(info.selection || current?.scope === "selection");
     if (choosing()) { refresh(); return; }
     if (current) {
-      from.value = current.from;
+      manualSource = Boolean(current.manualSource);
+      from.value = (current.needsSource && language(info.lang)) || current.from;
       to.value = current.to;
       scope.value = info.selection ? "selection" : current.scope;
       mode.value = current.mode === "only" ? "only" : "dual";
@@ -155,8 +167,14 @@ async function inspect() {
     refresh();
     showPage(Boolean(current || info.selection || !(info.video || captions)));
     if (!current && !language(info.lang)) {
-      const detected = await chrome.tabs.detectLanguage(target.tabId);
-      if (!interacted && !choosing() && language(detected)) defaults(language(detected));
+      let detected;
+      try { detected = language(await chrome.tabs.detectLanguage(target.tabId)); }
+      catch { /* Keep the manual choices available if the browser cannot tell. */ }
+      if (interacted || choosing()) return;
+      if (detected) {
+        defaults(detected);
+        if (!$("reading").hidden) status.textContent = pairHint();
+      } else $("checkSource").hidden = false;
     }
   } catch { /* The user's chosen action reports any actual access failure. */ }
 }
@@ -185,19 +203,28 @@ async function onTab(message, action) {
 }
 web.addEventListener("click", () => { interacted = true; showPage(true); });
 video.addEventListener("click", () => { interacted = true; showPage(false); });
-for (const select of [from,to,scope,mode]) select.addEventListener("change", () => {
+function changedChoice(sourceChanged, rememberTarget) {
   interacted = true;
-  status.textContent = hint;
+  if (sourceChanged) {
+    manualSource = true;
+    $("checkSource").hidden = true;
+  }
+  if (rememberTarget) {
+    try { localStorage.setItem("target", to.value); } catch { /* Optional. */ }
+  }
+  status.textContent = pairHint();
   refresh();
+}
+for (const select of [from,to,scope,mode]) select.addEventListener("change", event => {
+  changedChoice(select === from, select === to && event?.isTrusted);
 });
-$("swap").addEventListener("click", () => {
-  interacted = true;
+$("swap").addEventListener("click", event => {
   [from.value, to.value] = [to.value, from.value];
-  refresh();
+  changedChoice(true, event?.isTrusted);
 });
 
 lookup.addEventListener("click", () => onTab(t("Checking selection…","正在检查选区…"), async target => {
-  if (from.value === to.value) return t("Choose two different languages.","请选择不同的原文和译文语言。");
+  if (from.value === to.value) return sameLanguage;
   await chrome.scripting.executeScript({target,files:["core.js","lookup.js"]});
   const result = await run(target, pair => globalThis.KoeLookup.open(pair), [{from:from.value,to:to.value}]);
   if (!result?.ok) return result?.reason || blocked;
@@ -206,8 +233,9 @@ lookup.addEventListener("click", () => onTab(t("Checking selection…","正在�
 }));
 
 translate.addEventListener("click", () => onTab(t("Preparing translation…","正在准备翻译…"), async target => {
-  if (from.value === to.value) return t("Choose two different languages.","请选择不同的原文和译文语言。");
+  if (from.value === to.value) return sameLanguage;
   const options = {from:from.value, to:to.value, mode:mode.value, scope:scope.value};
+  if (manualSource) options.manualSource = true;
   let result;
   if (matches()) {
     result = await run(target, next => {
