@@ -265,14 +265,21 @@
         changed(mutations.takeRecords(),event.target);
       }
     }
-    function changed(records, transition) {
-      if ((!records.length && !transition) || !active) return;
+    // Media queries can swap inline text without a DOM mutation or a
+    // change in intersection. Recheck only nearby entries once resizing settles.
+    let resizeTimer;
+    function resized() {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => changed(mutations.takeRecords(),document.documentElement), 100);
+    }
+    function changed(records, styleRoot) {
+      if ((!records.length && !styleRoot) || !active) return;
       // Read copied markers before forgetting the disconnected source nodes.
       const saved = detachedPosition();
       D.recoverCopies(records);
       let reroot = false;
       const dirty = new Set(), changes = new Set(), styled = new Set();
-      if (transition) styled.add(transition);
+      if (styleRoot) styled.add(styleRoot);
       for (const record of records) {
         // A router can change <html lang> and restore it in one task.
         // Reading only the final value misses the intermediate article.
@@ -496,6 +503,7 @@
       attributes:true, attributeOldValue:true, attributeFilter:["class","style","hidden","open","aria-hidden","translate","inert","contenteditable","lang","role","data-private"]});
     roots.forEach(scan);
     document.addEventListener("visibilitychange", pump);
+    document.defaultView?.addEventListener("resize", resized);
     document.addEventListener("transitionend", transitioned);
     document.addEventListener("scrollend", rememberPosition);
     update();
@@ -541,6 +549,8 @@
         pool?.dispose();
         waiting.clear();
         document.removeEventListener("visibilitychange", pump);
+        document.defaultView?.removeEventListener("resize", resized);
+        clearTimeout(resizeTimer);
         document.removeEventListener("transitionend", transitioned);
         document.removeEventListener("scrollend", rememberPosition);
         clearTimeout(updateTimer);
