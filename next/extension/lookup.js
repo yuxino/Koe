@@ -148,6 +148,8 @@
       translator?.dispose();
       const job = translator = createLocalTranslator(model,1);
       message(t("Translating on this device…","正在本机翻译…"));
+      // Positioning can close a card whose selection has left the viewport.
+      if (signal.aborted) return;
       const again = t("Retry","重试");
       const resetTimer = () => {
         clearTimeout(timer);
@@ -175,9 +177,9 @@
         message(result);
       } catch (error) {
         if (translator !== job || !current()) return;
-        if (error.code === "confirm" || error.code === "activation") {
+        if (error?.code === "confirm" || error?.code === "activation") {
           message(packNotice(error.state,t),t("Start translation","开始翻译"),true);
-        } else if (error.code === "unsupported" || error.code === "unavailable") {
+        } else if (error?.code === "unsupported" || error?.code === "unavailable") {
           message(t("This pair needs a supported browser and language pack. Change languages in Koe.",
             "此浏览器暂不支持这组本机翻译，请在 Koe 中换一组语言。"),again);
         } else message(t("Couldn’t translate this selection.","暂时无法翻译选文。"),again);
@@ -199,6 +201,8 @@
     window.addEventListener("scroll",e => { if (e.target !== host) position(); },{signal,capture:true,passive:true});
     if (suggest) position();
     else translate();
+    if (signal.aborted) return {ok:false,reason:t("Bring the selection into view and try again.",
+      "请将选区滚动到可见位置后重试。")};
     return {ok:true};
   }
 
