@@ -167,13 +167,19 @@ async function inspect() {
     }
     refresh();
     showPage(Boolean(current || info.selection || !(info.video || captions)));
-    if (!current && !language(info.lang)) {
+    if ((!current || current.needsSource) && !language(info.lang)) {
+      // A paused reader may still show the previous article's language.
+      if (current) $("checkSource").hidden = false;
       let detected;
       try { detected = language(await chrome.tabs.detectLanguage(target.tabId)); }
       catch { /* Keep the manual choices available if the browser cannot tell. */ }
       if (interacted || choosing()) return;
       if (detected) {
-        defaults(detected);
+        if (current) {
+          from.value = detected;
+          showChoices();
+          $("checkSource").hidden = true;
+        } else defaults(detected);
         if (!$("reading").hidden) status.textContent = pairHint();
       } else $("checkSource").hidden = false;
     }

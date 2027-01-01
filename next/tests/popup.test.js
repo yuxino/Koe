@@ -384,3 +384,32 @@ test("a deliberate source correction can restart an empty session with the same 
   assert.deepEqual({...calls[1].args[0]}, {from:"ja",to:"zh",mode:"dual",scope:"page",manualSource:true});
   assert.deepEqual([...saved],[["target","zh"],["mode","dual"]]);
 });
+
+test("a paused page rechecks an unmarked article without resetting the reader", async () => {
+  const page = {from:"ja",to:"zh",mode:"only",scope:"page",ready:true,needsSource:true};
+  const calls = [];
+  const {elements:e,saved} = popup({info:{page,lang:""},language:"zh-CN",
+    saved:new Map([["target","es"]]), detectLanguage:async () => "fr-CA",
+    run:op=>{calls.push(op);return {ok:true};}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(e["#fromName"].textContent,"Français");
+  assert.equal(e["#toName"].textContent,"简体中文");
+  assert.equal(e["#translate"].textContent,"翻译整页");
+  assert.equal(saved.get("target"),"es");
+  await e["#translate"].click();
+  assert.deepEqual({...calls[1].args[0]}, {from:"fr",to:"zh",mode:"only",scope:"page"});
+});
+
+test("only a stale source needs confirmation when detection fails", async () => {
+  for (const needsSource of [true,false]) {
+    const page = {from:"ja",to:"en",mode:"dual",scope:"article",ready:true,needsSource};
+    let checks = 0;
+    const {elements:e} = popup({info:{page,lang:""},detectLanguage:async()=>{checks++;return "und";}});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(e["#checkSource"].hidden === false,needsSource);
+    assert.equal(checks,Number(needsSource));
+    assert.equal(e["#fromName"].textContent,"日本語");
+    e["#swap"].click();
+    assert.equal(e["#checkSource"].hidden,true);
+  }
+});
