@@ -14,11 +14,16 @@ async function reader(hold = a) {
   const document = Object.assign(new EventTarget(), {documentElement:{}});
   const timers = new Set(), calls = [], lines = new Map(), paints = [];
   let intersect, mutate, release, status;
+  document.timeline = {currentTime:0};
+  let layoutReads = 0;
   function block(...texts) {
     return {
       texts, isConnected:true, contains:node => node.isConnected,
       closest(selector) { return selector === "p" ? this : null; },
-      getBoundingClientRect:() => ({top:10,bottom:40,width:500,height:30})
+      getBoundingClientRect() {
+        layoutReads++;
+        return {top:10,bottom:40,width:500,height:30};
+      }
     };
   }
   const first = block("Intro",a+b,"End"), other = block("Other");
@@ -63,6 +68,8 @@ async function reader(hold = a) {
   assert.deepEqual(calls,hold === a ? ["Intro",a] : ["Intro",a,b]);
   return {
     calls, paints, lines, report, near, other,
+    get layoutReads() { return layoutReads; },
+    nextFrame() { document.timeline.currentTime += 16; },
     hidden(value) { document.hidden = value; document.dispatchEvent(new Event("visibilitychange")); },
     original(value) { session.setMode(value ? "original" : "dual"); },
     offscreen(value) { near(!value); },
@@ -133,4 +140,22 @@ test("stop while paused discards late work and a visibility event cannot restart
   assert.deepEqual(r.calls,["Intro",a]);
   assert.equal(r.lines.size,0);
   assert.deepEqual(r.paints,["Intro"]);
+});
+
+test("successive translations in a lone block do not force layout between lines", async () => {
+  const r = await reader();
+  const first = r.layoutReads;
+  await r.finish();
+  assert.deepEqual(r.paints, ["Intro", a+b, "End"]);
+  assert.equal(r.layoutReads, first);
+  r.stop();
+});
+
+test("a new frame checks the block position again before rendering", async () => {
+  const r = await reader();
+  const first = r.layoutReads;
+  r.nextFrame();
+  await r.finish();
+  assert.equal(r.layoutReads, first + 1);
+  r.stop();
 });

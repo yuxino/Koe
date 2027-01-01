@@ -403,6 +403,7 @@
             entry.observed = [];
             entry.units = D.paragraphs(el, options, entry.observed);
           }
+          let measuredFrame;
           for (; entry.next < entry.units.length; entry.next++) {
             const unit = entry.units[entry.next];
             try {
@@ -433,7 +434,12 @@
               // Prefetch can insert a whole line above the reader. Compensate
               // only for the shift left over after browser scroll anchoring.
               const render = () => D.show(unit, mode, to, correct);
-              if (el.getBoundingClientRect().top < 0) preservePosition(render, true);
+              // Lines separated by <br> can finish in one frame. Don't force
+              // layout after each write when no other block needs anchoring.
+              const frame = document.timeline?.currentTime;
+              const measure = frame == null || frame !== measuredFrame || pinned || nearby.size > 1;
+              measuredFrame = frame;
+              if (measure && el.getBoundingClientRect().top < 0) preservePosition(render, true);
               else render();
               mutations.takeRecords();
               done++;
